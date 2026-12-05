@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/shell";
 import { ToastProvider } from "@/lib/toast";
 import { TwinProvider } from "@/lib/twin-context";
+import { ViewModeProvider } from "@/lib/view-mode";
 import "./globals.css";
 
 // One family at several widths: normal for reading, condensed for figures and display type.
@@ -19,11 +20,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${archivo.variable} antialiased`}>
       <body>
         <TwinProvider>
-          <ToastProvider>
-            <Suspense>
-              <AppShell>{children}</AppShell>
-            </Suspense>
-          </ToastProvider>
+          <ViewModeProvider>
+            <ToastProvider>
+              <Suspense>
+                <AppShell>{children}</AppShell>
+              </Suspense>
+            </ToastProvider>
+          </ViewModeProvider>
         </TwinProvider>
       </body>
     </html>

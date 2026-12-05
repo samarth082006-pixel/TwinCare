@@ -153,3 +153,7 @@ export type Exercise = {
 
 export type ReportSection = { key: string; title: string; text?: string | null; data?: unknown; findings?: { text: string; condition?: string; metric?: string; p_value?: number | null }[] };
 export type Report = { id: string; kind: "experiment" | "arena"; source_id: string; title: string; scenario_id: string; generated_at: string; sections: ReportSection[] };
+
+export type Agent = { id: string; name: string; role: string; reads: string[] };
+export type Decision = { id: string; agent_id: string; simulation_id: string; scenario_id: string; timestamp: string; explanation: string; proposed_action: Record<string, unknown> | null;
+  constraints: string[]; confidence: number | null; execution_status: string; reasoning_source: string; model_version: string; input_references: string[] };

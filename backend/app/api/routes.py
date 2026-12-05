@@ -611,3 +611,19 @@ def reports_export(report_id: str, format: str = Query("csv", pattern="^(csv|jso
     else:
         csv_text = builder.arena_csv(_get("arena_runs", "Exercise", rep["source_id"]))
     return PlainTextResponse(csv_text, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{report_id}-metrics.csv"'})
+
+
+# ----------------------------------------------------------------- agent activity (read-only)
+@router.get("/ai/agents", tags=["agents"])
+def agent_roster():
+    from app.agents.specialists import AGENTS
+    return {"agents": AGENTS, "llm_provider": llm_provider(), "llm_available": llm_available()}
+
+
+@router.get("/ai/decisions", tags=["agents"])
+def agent_decisions(limit: int = Query(60, ge=1, le=300), agent_id: Optional[str] = Query(None, max_length=40),
+                    simulation_id: Optional[str] = Query(None, max_length=40)):
+    items = get_repo().list("agent_decisions", ref=simulation_id, limit=limit if not agent_id else 300)
+    if agent_id:
+        items = [d for d in items if d.get("agent_id") == agent_id][:limit]
+    return items

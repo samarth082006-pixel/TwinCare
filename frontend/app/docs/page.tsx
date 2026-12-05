@@ -8,11 +8,11 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     id: "journey", title: "Getting started",
     body: (
       <ol className="list-decimal space-y-1 pl-5">
-        <li>Scenario Laboratory: pick a template (for example Heatwave) and adjust the disruptions, or let the Red Team design an emergency.</li>
+        <li>Emergency Scenarios: pick a template (for example Heatwave) and adjust the disruptions, or let the Red Team design an emergency.</li>
         <li>Start a Red / Blue exercise. The Red Team lists what went wrong in the emergency; the Blue Team proposes fixes. Choose the fixes to test and compare before and after.</li>
-        <li>Or run a scenario once and watch it in the Digital Twin: scrub through simulated hours and select places to see why their status changed.</li>
-        <li>Experiment Studio: repeat a scenario many times to compare strategies; generate a report from the results.</li>
-        <li>Resilience Reports: read, print, or export CSV/JSON. Reports persist across refreshes.</li>
+        <li>Or run a scenario once and watch it in Live Situation: scrub through simulated hours and select places to see why their status changed.</li>
+        <li>Compare Response Plans: repeat a scenario many times to compare strategies; generate a report from the results.</li>
+        <li>Intelligence Reports: read, print, or export CSV/JSON. Reports persist across refreshes.</li>
       </ol>
     ),
   },

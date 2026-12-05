@@ -62,6 +62,13 @@ class Settings:
         if self.llm_model_override:
             return self.llm_model_override
         return "claude-opus-5-5" if self.resolved_llm_provider == "anthropic" else "llama3.1:8b"
+    # Live intelligence (weather, hazards, routing). Offline mode skips every external call (used by tests).
+    intel_offline: bool = field(default_factory=lambda: os.getenv("TWINCARE_INTEL_OFFLINE", "false").lower() == "true")
+    intel_refresh_minutes: int = field(default_factory=lambda: int(os.getenv("TWINCARE_INTEL_REFRESH_MINUTES", "30")))
+    intel_contact: str = field(default_factory=lambda: os.getenv("TWINCARE_INTEL_CONTACT", "https://github.com/samarth082006-pixel/TwinCare"))
+    firms_map_key: str | None = field(default_factory=lambda: os.getenv("TWINCARE_FIRMS_MAP_KEY") or None)
+    tomtom_api_key: str | None = field(default_factory=lambda: os.getenv("TWINCARE_TOMTOM_API_KEY") or None)
+    osrm_url: str = field(default_factory=lambda: (os.getenv("TWINCARE_OSRM_URL") or "https://router.project-osrm.org").rstrip("/"))
     network_seed: int = field(default_factory=lambda: int(os.getenv("TWINCARE_NETWORK_SEED", "2026")))
     max_trials: int = 30
 

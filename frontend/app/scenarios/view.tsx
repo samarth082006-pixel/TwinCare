@@ -75,7 +75,7 @@ export default function ScenarioLab() {
   return (
     <>
       <PageHeader
-        title="Scenario Laboratory"
+        title="Emergency Scenarios"
         description="Build an emergency, or let the Red Team design one. The Red Team then finds what goes wrong, and the Blue Team proposes fixes you can test on the same emergency."
         actions={!draft && <>
           <Button icon={<Swords className="size-4" />} onClick={() => setRedTeam(true)} disabled={redTeam}>Let the Red Team create one</Button>
@@ -138,7 +138,7 @@ export default function ScenarioLab() {
                   <Td>
                     <div className="flex justify-end gap-1.5">
                       <Button size="sm" variant="primary" icon={<Swords className="size-3.5" />} disabled={!s.validation?.valid || s.status === "running"} pending={starting === s.id} onClick={() => startExercise(s)} title={!s.validation?.valid ? "Fix the problems with this scenario first" : "Red Team finds the problems, Blue Team proposes fixes"}>Red / Blue exercise</Button>
-                      <Button size="sm" icon={<Play className="size-3.5" />} disabled={!s.validation?.valid || s.status === "running"} onClick={() => setLaunchFor(s)} title={!s.validation?.valid ? "Fix the problems with this scenario first" : "Run it once and watch it in the Digital Twin"}>Run</Button>
+                      <Button size="sm" icon={<Play className="size-3.5" />} disabled={!s.validation?.valid || s.status === "running"} onClick={() => setLaunchFor(s)} title={!s.validation?.valid ? "Fix the problems with this scenario first" : "Run it once and watch it in Live Situation"}>Run</Button>
                       <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} disabled={s.status === "running"} onClick={() => setDraft({ id: s.id, name: s.name, description: s.description, category: s.category, disruption_events: s.disruption_events, simulation_duration: s.simulation_duration, random_seed: s.random_seed })}>Edit</Button>
                       <Button size="sm" variant="ghost" icon={<Copy className="size-3.5" />} onClick={() => setDraft({ name: `${s.name} (copy)`.slice(0, 120), description: s.description, category: s.category, disruption_events: s.disruption_events.map((e) => ({ ...e })), simulation_duration: s.simulation_duration, random_seed: s.random_seed })} title="Open a copy in the builder">Duplicate</Button>
                       <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} disabled={s.status === "running"} onClick={() => setToDelete(s)}>Delete</Button>
@@ -427,7 +427,7 @@ function LaunchPanel({ scenario, onClose, onExercise }: { scenario: Scenario; on
   };
 
   return (
-    <Card className="mb-6" title={`Run: ${scenario.name}`} subtitle="Choose how hospitals respond, then watch the result in the Digital Twin" actions={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}>
+    <Card className="mb-6" title={`Run: ${scenario.name}`} subtitle="Choose how hospitals respond, then watch the result in Live Situation" actions={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}>
       {!sim ? (
         <div className="flex flex-wrap items-end gap-4">
           <Field label="How hospitals respond">
@@ -449,10 +449,10 @@ function LaunchPanel({ scenario, onClose, onExercise }: { scenario: Scenario; on
                 {done.metrics?.unmet_demand} of {done.metrics?.demand_total} patients not admitted, {done.metrics?.overload_hours} hospital-hours over safe capacity, {done.metrics?.shortage_hours} hospital-hours short of supplies.
               </Notice>
               <div className="flex flex-wrap gap-2">
-                <Button href="/digital-twin" variant="primary">Open in Digital Twin</Button>
+                <Button href="/digital-twin" variant="primary">Open in Live Situation</Button>
                 <Button icon={<Swords className="size-4" />} onClick={onExercise}>Red / Blue exercise on this emergency</Button>
                 <Button href={`/optimisation?simulation=${done.id}`}>Plan the best allocation</Button>
-                <Link href="/experiments" className="self-center text-[13px] text-accent hover:underline">Compare strategies in Experiment Studio</Link>
+                <Link href="/experiments" className="self-center text-[13px] text-accent hover:underline">Compare strategies in Compare Response Plans</Link>
               </div>
             </div>
           ) : <ErrorState message={done.error || "The simulation failed."} />)}

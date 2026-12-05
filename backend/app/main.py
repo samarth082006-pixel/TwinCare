@@ -13,9 +13,11 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.intelligence_routes import router as intelligence_router
 from app.api.routes import APIError, router
 from app.core.config import settings
 from app.database.repository import get_repo
+from app.intelligence import engine as intelligence
 from app.services import demo, twin
 
 class JsonFormatter(logging.Formatter):
@@ -48,6 +50,7 @@ def startup() -> None:
             repo.put("scenarios", sc)
     if settings.demo_on_start:
         demo.start_if_needed()
+    intelligence.start_scheduler()
 
 
 
@@ -112,6 +115,7 @@ async def unhandled(_: Request, exc: Exception):
 
 
 app.include_router(router)
+app.include_router(intelligence_router)
 
 
 @app.get("/", include_in_schema=False)

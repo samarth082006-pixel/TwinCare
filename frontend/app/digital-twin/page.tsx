@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_FILTERS, EntityKind, Filters, Selection } from "@/components/network-graph";
 import { Basemap, TwinMap } from "@/components/twin-map";
+import { Threat, threatFeatures } from "@/lib/intel";
 import { EventFeed, Timeline, Transport, VehicleDetail } from "@/components/simulator";
 import { clock as fmtClock } from "@/lib/playback";
 import { Clock, useBusyAmbulances, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
@@ -103,6 +104,10 @@ export default function DigitalTwin() {
   const [tilt, setTilt] = useState(true);
   const [follow, setFollow] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [showHazards, setShowHazards] = useState(true);
+  const live = useApi<{ threats: Threat[] }>("/api/intelligence/threats", 120_000);
+  const shown = (live.data?.threats || []).filter((t) => t.exposure.in_region || t.nature === "simulated");
+  const hazards = useMemo(() => (v && showHazards && shown.length ? threatFeatures(shown, v) : null), [v, showHazards, shown]);
   const setKind = (k: EntityKind, val: boolean) => setFilters((f) => ({ ...f, kinds: { ...f.kinds, [k]: val } }));
   const loading = chosen ? pbData.loading : initial.loading;
   const error = chosen ? pbData.error : initial.error;
@@ -111,7 +116,7 @@ export default function DigitalTwin() {
 
   return (
     <div className="relative h-[calc(100dvh-3.5rem)] min-h-[620px] overflow-hidden bg-[var(--map-bg)]">
-      <h1 className="sr-only">Digital Twin</h1>
+      <h1 className="sr-only">Live Situation</h1>
       <ConfirmDialog
         open={confirmReset} title="Reset the digital twin?" confirmLabel="Reset to initial state" danger
         body="The dashboard and twin will show the initial network state again. Stored simulations, experiments and reports are kept."
@@ -121,7 +126,7 @@ export default function DigitalTwin() {
       {v ? (
         <TwinMap
           className="absolute inset-0" view={v} selection={selection} onSelect={select} filters={filters} focus={focus}
-          clock={pb ? clock : undefined} legsBy={pb ? legsBy : undefined} basemap={basemap} tilt={tilt} follow={follow && vehicleSel}
+          clock={pb ? clock : undefined} legsBy={pb ? legsBy : undefined} basemap={basemap} tilt={tilt} follow={follow && vehicleSel} hazards={hazards}
         />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center">
@@ -169,7 +174,14 @@ export default function DigitalTwin() {
               ))}
               <Toggle checked={filters.links.supply} onChange={(val) => setFilters((f) => ({ ...f, links: { ...f.links, supply: val } }))} label="Supply routes" />
               <Toggle checked={filters.links.referral} onChange={(val) => setFilters((f) => ({ ...f, links: { ...f.links, referral: val } }))} label="Referrals" />
+              <Toggle checked={showHazards} onChange={setShowHazards} label={`Live threat areas${shown.length ? ` (${shown.length})` : ""}`} />
             </div>
+            {showHazards && shown.length > 0 && (
+              <div className="flex flex-col gap-1 text-[12px] text-ink-3">
+                <span className="flex items-center gap-2"><span className="size-3 rounded-sm border-2 border-warn bg-warn/20" />Mapped threat area</span>
+                <span className="flex items-center gap-2"><span className="size-3 rounded-sm border-2 border-dashed border-warn" />Estimated reach</span>
+              </div>
+            )}
             <Segmented label="Shade districts by" value={filters.shade} onChange={(val) => setFilters((f) => ({ ...f, shade: val }))} options={[{ value: "pressure", label: "Pressure" }, { value: "vulnerability", label: "Vulnerability" }]} />
             <Segmented label="Hospitals shown" value={filters.status} onChange={(val) => setFilters((f) => ({ ...f, status: val }))} options={[{ value: "all", label: "All hospitals" }, { value: "problem", label: "Problems only" }]} />
           </div>

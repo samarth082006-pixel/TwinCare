@@ -78,9 +78,23 @@ synthetic road graph. To rebuild them after changing node positions, run
 
 See [docs/methodology.md](docs/methodology.md) for the model, [docs/api.md](docs/api.md) for the endpoints and [docs/deployment.md](docs/deployment.md) for Vercel and Render.
 
+## Live intelligence
+
+TWINCARE also watches public sources for anything that could affect the network:
+
+- weather, air quality and river levels (Open-Meteo with a MET Norway fallback);
+- earthquakes (USGS);
+- global disaster alerts (GDACS);
+- NASA natural events (EONET), plus NASA FIRMS fire hotspots and TomTom road incidents when their keys are set;
+- road routing (OSRM), and real hospitals from OpenStreetMap as a reference layer.
+
+Each threat is labelled observed, forecast-derived, derived from the network, or simulated. Its exposure, impact over the next 6–72 hours and risk score are worked out with documented deterministic rules. Nothing runs until a person approves: the Preparedness Planner turns an approved threat into a normal scenario and starts the existing Red Team / Blue Team mission.
+
+Providers, thresholds, formulas and limitations are in [docs/intelligence.md](docs/intelligence.md). The interface opens in **Simple** view; **Advanced** adds formulas, identifiers and raw details.
+
 ## Configuration and secrets
 
-All configuration comes from environment variables; see `backend/.env.example` and `frontend/.env.example`. Secrets (`DATABASE_URL`, `TWINCARE_LLM_API_KEY`, `ANTHROPIC_API_KEY`, all optional) belong on the backend host only. They are never sent to or read by the frontend, and `.env` files are git-ignored.
+All configuration comes from environment variables; see `backend/.env.example` and `frontend/.env.example`. Secrets (`DATABASE_URL`, `TWINCARE_LLM_API_KEY`, `ANTHROPIC_API_KEY`, `TWINCARE_FIRMS_MAP_KEY`, `TWINCARE_TOMTOM_API_KEY`, all optional) belong on the backend host only. They are never sent to or read by the frontend, and `.env` files are git-ignored.
 
 **Storage.** SQLite locally; set `DATABASE_URL` to a PostgreSQL connection string in production so data does not depend on the host's ephemeral disk.
 
