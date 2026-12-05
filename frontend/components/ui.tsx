@@ -46,7 +46,7 @@ export function Stat({ label, value, hint, tone }: { label: string; value: React
   return (
     <div className="rounded-xl border border-line bg-surface px-4 py-3.5">
       <div className="text-[12.5px] text-ink-3">{label}</div>
-      <div className={cx("num mt-1 text-[22px] leading-7", tone === "crit" ? "text-crit" : tone === "warn" ? "text-warn" : "text-ink")}>{value}</div>
+      <div className={cx("num mt-1 text-[22px] leading-7", tone === "crit" ? "text-crit-ink" : tone === "warn" ? "text-warn-ink" : "text-ink")}>{value}</div>
       {hint && <div className="mt-0.5 text-[12px] text-ink-3">{hint}</div>}
     </div>
   );
@@ -62,10 +62,10 @@ export function Button({ children, onClick, variant = "secondary", disabled, pen
   const cls = cx(
     "inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
     size === "sm" ? "h-8 px-3 text-[13px]" : "h-9 px-3.5 text-[14px]",
-    variant === "primary" && "bg-accent text-[var(--accent-ink)] hover:bg-[color-mix(in_oklab,var(--accent)_88%,white)]",
-    variant === "secondary" && "border border-line bg-surface-2 text-ink hover:border-line-strong hover:bg-surface-3",
+    variant === "primary" && "bg-accent text-[var(--accent-ink)] hover:bg-[color-mix(in_oklab,var(--accent)_86%,black)] shadow-[var(--shadow)]",
+    variant === "secondary" && "border border-line-strong bg-surface text-ink shadow-[var(--shadow)] hover:bg-surface-2",
     variant === "ghost" && "text-ink-2 hover:bg-surface-2 hover:text-ink",
-    variant === "danger" && "border border-[color-mix(in_oklab,var(--crit)_50%,transparent)] text-[#f08a8a] hover:bg-[color-mix(in_oklab,var(--crit)_12%,transparent)]",
+    variant === "danger" && "border border-[color-mix(in_oklab,var(--crit)_50%,transparent)] text-crit-ink hover:bg-[color-mix(in_oklab,var(--crit)_12%,transparent)]",
   );
   const content = (
     <>
@@ -89,10 +89,10 @@ export function Button({ children, onClick, variant = "secondary", disabled, pen
 
 // ----------------------------------------------------------------- status
 const toneClass = {
-  ok: "text-[#5cc874] border-[color-mix(in_oklab,var(--ok)_30%,transparent)] bg-[color-mix(in_oklab,var(--ok)_12%,transparent)]",
-  warn: "text-warn border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_11%,transparent)]",
+  ok: "text-ok-ink border-[color-mix(in_oklab,var(--ok)_30%,transparent)] bg-[color-mix(in_oklab,var(--ok)_12%,transparent)]",
+  warn: "text-warn-ink border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_11%,transparent)]",
   serious: "text-serious border-[color-mix(in_oklab,var(--serious)_30%,transparent)] bg-[color-mix(in_oklab,var(--serious)_11%,transparent)]",
-  crit: "text-[#f07a7a] border-[color-mix(in_oklab,var(--crit)_35%,transparent)] bg-[color-mix(in_oklab,var(--crit)_13%,transparent)]",
+  crit: "text-crit-ink border-[color-mix(in_oklab,var(--crit)_35%,transparent)] bg-[color-mix(in_oklab,var(--crit)_13%,transparent)]",
   info: "text-accent border-[color-mix(in_oklab,var(--accent)_30%,transparent)] bg-[color-mix(in_oklab,var(--accent)_11%,transparent)]",
   neutral: "text-ink-2 border-line bg-surface-2",
 } as const;
@@ -183,7 +183,7 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
       <label htmlFor={htmlFor} className="text-[13px] font-medium text-ink-2">{label}</label>
       {children}
       {hint && !error && <div className="text-[12px] text-ink-3">{hint}</div>}
-      {error && <div className="text-[12px] text-[#f07a7a]">{error}</div>}
+      {error && <div className="text-[12px] text-crit-ink">{error}</div>}
     </div>
   );
 }

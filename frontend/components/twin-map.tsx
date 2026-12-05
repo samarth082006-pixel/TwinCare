@@ -82,7 +82,7 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
       const m0 = new ml.Map({
         container: box.current, style: STYLE[basemap], attributionControl: { compact: true },
         bounds: [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-        fitBoundsOptions: { padding: compact ? 20 : { top: 70, bottom: 150, left: 360, right: 400 } },
+        fitBoundsOptions: { padding: compact ? 20 : { top: 90, bottom: 200, left: 370, right: 410 } },
         pitch: tilt && !compact ? 40 : 0, maxPitch: 70, interactive: true, dragRotate: !compact, cooperativeGestures: compact,
       });
       map = m0;

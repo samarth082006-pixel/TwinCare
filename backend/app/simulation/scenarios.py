@@ -86,12 +86,12 @@ TEMPLATES: list[dict[str, Any]] = [
     },
     {
         "key": "transport", "name": "Transportation Disruption", "category": "transport_disruption",
-        "description": "Flooding closes road links around Central City Hospital.",
+        "description": "Flooding closes road links around Richmond Town City Hospital.",
         "disruption_events": [_ev(DisruptionType.transport_disruption, ["H04"], 6, 36, severity=0.95)],
     },
     {
         "key": "infrastructure", "name": "Hospital Infrastructure Disruption", "category": "infrastructure_disruption",
-        "description": "A power failure removes half the usable beds at Northgate General.",
+        "description": "A power failure removes half the usable beds at Sanjaynagar General Hospital.",
         "disruption_events": [_ev(DisruptionType.infrastructure_disruption, ["H01"], 10, 30, severity=0.5)],
     },
     {

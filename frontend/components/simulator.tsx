@@ -274,7 +274,7 @@ export function EventFeed({ clock, feed, onPick }: { clock: Clock; feed: FeedEve
 function ReplayPane({ clock, simId, title }: { clock: Clock; simId: string; title: string }) {
   const d = usePlaybackData(simId);
   const { view, legsBy } = usePlaybackView(clock, d.data);
-  if (d.error) return <p className="text-[13px] text-crit">{d.error}</p>;
+  if (d.error) return <p className="text-[13px] text-crit-ink">{d.error}</p>;
   if (!view) return <div className="h-[440px] animate-pulse rounded-xl border border-line bg-[var(--map-bg)]" />;
   const unmet = Object.values(d.data!.pb.frames[Math.min(d.data!.pb.frames.length - 1, view.hour)].zones).reduce((a, z) => a + z.unmet, 0);
   return (

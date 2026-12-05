@@ -68,13 +68,13 @@ function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNavigate?
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   return (
     <nav aria-label="Primary" onClick={(e) => { if (onNavigate && (e.target as HTMLElement).closest("a")) onNavigate(); }}
-      className={cx("no-print top-0 h-screen shrink-0 flex-col border-r border-line bg-[var(--map-bg)] transition-[width] duration-200", mobile ? "flex" : "sticky hidden lg:flex", collapsed ? "w-[64px]" : "w-[244px]")}>
+      className={cx("no-print top-0 h-screen shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200", mobile ? "flex" : "sticky hidden lg:flex", collapsed ? "w-[64px]" : "w-[244px]")}>
       <div className={cx("flex h-14 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
         <Mark />
         {!collapsed && (
           <div className="leading-tight">
-            <div className="text-[14px] font-medium tracking-[0.06em] text-ink">TWINCARE</div>
-            <div className="text-[11.5px] text-ink-3">Resilience intelligence</div>
+            <div className="text-[14px] font-semibold text-ink">TWINCARE</div>
+            <div className="text-[11.5px] text-ink-3">Bengaluru health twin</div>
           </div>
         )}
       </div>
@@ -158,11 +158,11 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   const running = overview?.running_simulations || [];
   const backend = healthError ? "offline" : health ? health.status : "connecting";
   return (
-    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-[color-mix(in_oklab,var(--bg)_94%,transparent)] px-4 backdrop-blur lg:px-8">
+    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-surface px-4 lg:px-8">
       <button onClick={onMenu} aria-label="Open navigation" className="-ml-1 flex size-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink lg:hidden"><Menu className="size-5" /></button>
       <div className="hidden min-w-0 items-center gap-2 text-[13px] xl:flex">
-        <span className="whitespace-nowrap text-ink-3">Workspace</span>
-        <span className="truncate font-medium text-ink">Synthetic regional network</span>
+        <span className="truncate font-medium text-ink">Bengaluru</span>
+        <span className="whitespace-nowrap text-ink-3">synthetic network</span>
       </div>
       <div className="hidden h-5 w-px bg-line xl:block" />
       <div className="flex min-w-0 items-center gap-2 text-[13px]">
@@ -176,12 +176,15 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
         )}
       </div>
       <div className="ml-auto flex items-center gap-3">
-        {running.length > 0 ? <StatusBadge status="running" label={`${running.length} simulation${running.length > 1 ? "s" : ""} running`} />
-          : active ? <StatusBadge status="completed" label="Simulation completed" /> : <StatusBadge status="idle" label="No simulation" />}
-        <StatusBadge
-          status={backend === "ok" ? "ok" : backend === "offline" ? "offline" : backend === "connecting" ? "waiting" : "degraded"}
-          label={backend === "ok" ? "Backend connected" : backend === "offline" ? "Backend offline" : backend === "connecting" ? "Connecting" : "Backend degraded"}
-        />
+        <span className="hidden items-center gap-2 text-[13px] text-ink-2 md:flex" role="status">
+          <span className={cx("size-2 rounded-full", running.length ? "animate-pulse bg-accent" : active ? "bg-ok" : "bg-line-strong")} aria-hidden />
+          {running.length > 0 ? `${running.length} simulation${running.length > 1 ? "s" : ""} running` : active ? "Run complete" : "No run loaded"}
+        </span>
+        <span className="flex items-center gap-2 text-[13px] text-ink-2" role="status" title={backend === "ok" ? "Backend connected" : undefined}>
+          <span className={cx("size-2 rounded-full", backend === "ok" ? "bg-ok" : backend === "offline" ? "bg-crit" : "bg-warn")} aria-hidden />
+          <span className={backend === "ok" ? "sr-only" : ""}>{backend === "ok" ? "Backend connected" : backend === "offline" ? "Backend offline" : backend === "connecting" ? "Connecting" : "Backend degraded"}</span>
+          {backend === "ok" && <span className="hidden lg:inline">Live</span>}
+        </span>
         <Notifications />
         <div className="flex items-center gap-2 pl-1 text-[13px] text-ink-3" title="Demonstrator identity (no authentication in this prototype)">
           <UserRound className="size-4 text-ink-3" aria-hidden /> Demonstrator

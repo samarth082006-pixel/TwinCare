@@ -101,7 +101,7 @@ export default function DigitalTwin() {
   const loading = chosen ? pbData.loading : initial.loading;
   const error = chosen ? pbData.error : initial.error;
   const vehicleSel = selection?.kind === "ambulance" && /^A\d/.test(selection.id);
-  const glass = "border border-line bg-[color-mix(in_oklab,var(--surface)_94%,transparent)] shadow-[0_10px_30px_rgba(0,0,0,0.35)] backdrop-blur-md";
+  const glass = "border border-line bg-[color-mix(in_oklab,var(--surface)_94%,transparent)] shadow-[var(--shadow-float)] backdrop-blur-md";
 
   return (
     <div className="relative h-[calc(100dvh-3.5rem)] min-h-[620px] overflow-hidden bg-[var(--map-bg)]">

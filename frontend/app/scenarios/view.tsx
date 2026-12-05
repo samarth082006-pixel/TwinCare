@@ -86,7 +86,7 @@ export default function ScenarioLab() {
                 <tr key={s.id} className="hover:bg-surface-2/50">
                   <Td>
                     <div className="font-medium text-ink">{s.name}</div>
-                    {s.validation && !s.validation.valid && <div className="mt-0.5 text-[12px] text-[#f07a7a]">{s.validation.errors[0]}</div>}
+                    {s.validation && !s.validation.valid && <div className="mt-0.5 text-[12px] text-crit-ink">{s.validation.errors[0]}</div>}
                   </Td>
                   <Td><div className="flex max-w-80 flex-wrap gap-1">{s.disruption_events.length ? s.disruption_events.map((e, i) => <Tag key={i}>{label(meta.data?.disruption_types, e.type)}</Tag>) : <span className="text-ink-3">none (control)</span>}</div></Td>
                   <Td num>{s.simulation_duration} h</Td>
@@ -283,7 +283,7 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
             {types.map((t) => <Button key={t.type} size="sm" icon={<Plus className="size-3.5" />} onClick={() => addEvent(t.type)} disabled={d.disruption_events.length >= 12}>{t.label}</Button>)}
           </div>
           <Timeline events={d.disruption_events} duration={d.simulation_duration} types={types} />
-          {localErrors.length > 0 && <ul className="list-disc pl-5 text-[13px] text-warn">{localErrors.map((e) => <li key={e}>{e}</li>)}</ul>}
+          {localErrors.length > 0 && <ul className="list-disc pl-5 text-[13px] text-warn-ink">{localErrors.map((e) => <li key={e}>{e}</li>)}</ul>}
           <div className="flex gap-2"><Button onClick={() => setStep(1)} icon={<ArrowLeft className="size-4" />}>Details</Button><Button variant="primary" onClick={() => setStep(3)} icon={<ArrowRight className="size-4" />}>Review</Button></div>
         </div>
       )}
@@ -304,7 +304,7 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
           </div>
           {validation && (validation.valid ? <Notice tone="ok">Validated by the backend.{validation.warnings.length > 0 && <> Warnings: {validation.warnings.join(" ")}</>}</Notice> : (
             <div role="alert" className="rounded-md border border-[color-mix(in_oklab,var(--crit)_40%,transparent)] p-3 text-[13px]">
-              <div className="mb-1 font-medium text-[#f07a7a]">Validation failed</div>
+              <div className="mb-1 font-medium text-crit-ink">Validation failed</div>
               <ul className="list-disc space-y-0.5 pl-5 text-ink-2">{validation.errors.map((e) => <li key={e}>{e}</li>)}</ul>
             </div>
           ))}

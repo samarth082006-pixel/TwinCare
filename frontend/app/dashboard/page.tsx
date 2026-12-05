@@ -20,9 +20,9 @@ const AGENT_NAMES: Record<string, string> = {
 };
 
 const STATUS: Record<string, { label: string; text: string; ink: string; Icon: typeof CheckCircle2 }> = {
-  normal: { label: "Normal", ink: "text-[#5cc874]", Icon: CheckCircle2, text: "No facility critical, no shortages and no unmet demand in the last 6 simulated hours." },
-  under_pressure: { label: "Under pressure", ink: "text-warn", Icon: AlertTriangle, text: "Three or more facilities above 90% occupancy, a supply shortage, a waiting queue above 10, or some unmet demand." },
-  critical: { label: "Critical", ink: "text-[#f07a7a]", Icon: AlertOctagon, text: "Two or more facilities critical or offline, or at least 10% of demand unmet over the last 6 simulated hours." },
+  normal: { label: "Normal", ink: "text-ok-ink", Icon: CheckCircle2, text: "No facility critical, no shortages and no unmet demand in the last 6 simulated hours." },
+  under_pressure: { label: "Under pressure", ink: "text-warn-ink", Icon: AlertTriangle, text: "Three or more facilities above 90% occupancy, a supply shortage, a waiting queue above 10, or some unmet demand." },
+  critical: { label: "Critical", ink: "text-crit-ink", Icon: AlertOctagon, text: "Two or more facilities critical or offline, or at least 10% of demand unmet over the last 6 simulated hours." },
   recovering: { label: "Recovering", ink: "text-accent", Icon: CircleDashed, text: "Back within normal thresholds after a period outside them in the previous 6 simulated hours." },
 };
 
@@ -30,7 +30,7 @@ function Figure({ label, value, hint, tone }: { label: string; value: React.Reac
   return (
     <div className="flex flex-col gap-1 px-5 py-4">
       <dt className="text-[12.5px] text-ink-3">{label}</dt>
-      <dd className={cx("num text-[22px] leading-7", tone === "crit" ? "text-[#f07a7a]" : tone === "warn" ? "text-warn" : "text-ink")}>{value}</dd>
+      <dd className={cx("num text-[22px] leading-7", tone === "crit" ? "text-crit-ink" : tone === "warn" ? "text-warn-ink" : "text-ink")}>{value}</dd>
       {hint && <dd className="text-[12px] text-ink-3">{hint}</dd>}
     </div>
   );
@@ -61,7 +61,7 @@ export default function Dashboard() {
         title="Overview"
         description={active
           ? <>The twin is showing <span className="text-ink">{active.scenario_name}</span> under {STRATEGY_LABEL[active.strategy]?.toLowerCase()}, seed {active.random_seed}, at hour {ov.view.hour}.</>
-          : "The synthetic regional network before any disruption. Launch a scenario to put it under load."}
+          : "The synthetic Bengaluru network before any disruption. Launch a scenario to put it under load."}
         actions={
           <>
             <Button href="/scenarios?new=1" icon={<Plus className="size-4" />}>Create scenario</Button>
@@ -75,13 +75,13 @@ export default function Dashboard() {
         <section className="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
           <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
             <div>
-              <h2 className="text-[14px] leading-6 font-medium">Regional network</h2>
+              <h2 className="text-[14px] leading-6 font-medium">Bengaluru network</h2>
               <p className="text-[13px] text-ink-3">{s.zones} population zones, {s.hospitals} hospitals, {s.depots} supply depots{active ? <> · <span className="num">hour {ov.view.hour}{ov.view.duration ? ` of ${ov.view.duration}` : ""}</span></> : ""}</p>
             </div>
             <Link href="/digital-twin" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Open Digital Twin <ArrowUpRight className="size-3.5" aria-hidden /></Link>
           </div>
-          <div className="px-3">
-            {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact className="relative h-[420px] rounded-xl" /> : map.error ? <div className="p-2"><ErrorState message={map.error} onRetry={map.reload} /></div> : <div className="h-[420px] rounded-xl bg-[var(--map-bg)]" />}
+          <div className="flex min-h-[420px] flex-1 flex-col px-3">
+            {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact className="relative min-h-[420px] flex-1 rounded-lg" /> : map.error ? <div className="p-2"><ErrorState message={map.error} onRetry={map.reload} /></div> : <div className="h-[420px] rounded-xl bg-[var(--map-bg)]" />}
           </div>
           <p className="px-5 pt-3 pb-4 text-[12px] text-ink-3">Synthetic hospitals and depots on a real street map. Rings show bed occupancy; districts shade with demand pressure.</p>
         </section>
@@ -163,8 +163,8 @@ export default function Dashboard() {
             <ul className="-mx-2 flex max-h-[292px] flex-col overflow-y-auto">
               {ov.alerts.map((a, i) => (
                 <li key={i} className="flex items-start gap-2.5 rounded-lg px-2 py-2 text-[13px] leading-snug">
-                  {a.severity === "critical" ? <AlertOctagon className="mt-0.5 size-4 shrink-0 text-[#f07a7a]" aria-hidden /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />}
-                  <span className="text-ink-2"><span className={cx("mr-1.5 font-medium", a.severity === "critical" ? "text-[#f07a7a]" : "text-warn")}>{a.severity === "critical" ? "Critical" : "Warning"}</span>{a.message}</span>
+                  {a.severity === "critical" ? <AlertOctagon className="mt-0.5 size-4 shrink-0 text-crit-ink" aria-hidden /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden />}
+                  <span className="text-ink-2"><span className={cx("mr-1.5 font-medium", a.severity === "critical" ? "text-crit-ink" : "text-warn-ink")}>{a.severity === "critical" ? "Critical" : "Warning"}</span>{a.message}</span>
                 </li>
               ))}
             </ul>

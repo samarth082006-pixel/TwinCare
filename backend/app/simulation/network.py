@@ -1,7 +1,8 @@
 """Synthetic healthcare network: entities, connections and travel times.
 
-All values here are prototype configuration, not real-world statistics. The
-coordinates place the network in a fictional region; they are illustrative.
+All values here are prototype configuration, not real-world statistics. Locations
+are real Bengaluru neighbourhoods so the map reads naturally, but every facility,
+capacity, population and demand figure is synthetic and describes no real hospital.
 """
 from __future__ import annotations
 
@@ -22,9 +23,13 @@ from app.models.domain import (
     SupplyDepot,
 )
 
-ORIGIN_LAT, ORIGIN_LON = 12.95, 77.60
+# South-west corner of a ~20 x 20 km box over central Bengaluru. Positions are kept in
+# kilometres from here; latitude/longitude are derived from them.
+ORIGIN_LAT, ORIGIN_LON = 12.88, 77.50
 ROAD_SPEED_KMH = 36.0
 ROAD_OVERHEAD_MIN = 3.0
+KM_PER_DEG_LAT = 110.57
+KM_PER_DEG_LON = 111.32 * math.cos(math.radians(ORIGIN_LAT))
 
 # Facility parameters by type (prototype assumptions).
 FACILITY_PROFILES = {
@@ -33,27 +38,37 @@ FACILITY_PROFILES = {
     FacilityType.primary: dict(beds=70, icu=0, staff=30, ratio=2.6, emergency=5, consumables=160, kits=4),
 }
 
-# (id, name, type, x_km, y_km, depot)
+
+def _km(lat: float, lon: float) -> tuple[float, float]:
+    return round((lon - ORIGIN_LON) * KM_PER_DEG_LON, 2), round((lat - ORIGIN_LAT) * KM_PER_DEG_LAT, 2)
+
+
+# Synthetic facilities, placed in real neighbourhoods. (id, name, type, lat, lon, depot)
 HOSPITALS = [
-    ("H01", "Northgate General", FacilityType.tertiary, 9.0, 15.0, "D01"),
-    ("H02", "Riverside Medical Centre", FacilityType.secondary, 3.5, 11.0, "D01"),
-    ("H03", "Eastfield Community Hospital", FacilityType.primary, 16.0, 13.5, "D01"),
-    ("H04", "Central City Hospital", FacilityType.tertiary, 10.5, 8.0, "D02"),
-    ("H05", "Westbrook District Hospital", FacilityType.secondary, 2.0, 4.0, "D02"),
-    ("H06", "Lakeside Clinic", FacilityType.primary, 17.0, 6.5, "D02"),
-    ("H07", "Southpoint Regional", FacilityType.secondary, 11.0, 1.5, "D02"),
-    ("H08", "Hillcrest Health Centre", FacilityType.primary, 6.0, 18.5, "D01"),
+    ("H01", "Sanjaynagar General Hospital", FacilityType.tertiary, 13.0330, 77.5760, "D01"),
+    ("H02", "Rajajinagar Medical Centre", FacilityType.secondary, 12.9930, 77.5530, "D01"),
+    ("H03", "Banaswadi Community Hospital", FacilityType.primary, 13.0130, 77.6500, "D01"),
+    ("H04", "Richmond Town City Hospital", FacilityType.tertiary, 12.9600, 77.6000, "D02"),
+    ("H05", "RR Nagar District Hospital", FacilityType.secondary, 12.9230, 77.5200, "D02"),
+    ("H06", "Bellandur Clinic", FacilityType.primary, 12.9320, 77.6720, "D02"),
+    ("H07", "JP Nagar Regional Hospital", FacilityType.secondary, 12.9000, 77.5900, "D02"),
+    ("H08", "Yeshwanthpur Health Centre", FacilityType.primary, 13.0250, 77.5400, "D01"),
 ]
 
-ZONE_NAMES = [
-    "Ashford", "Brookvale", "Cedar Heights", "Dunmore", "Elmwood",
-    "Fairhaven", "Glenrock", "Harbour Side", "Ironbridge", "Juniper Flats",
-    "Kingsmead", "Larchfield", "Millbank", "Northwood", "Oakridge",
+# Service zones on a 5 x 3 grid, west to east, south to north (Z01 is south-west, Z15 north-east).
+# Scenarios refer to zones by grid position, so the order matters. (name, lat, lon)
+ZONES = [
+    ("Rajarajeshwari Nagar", 12.9270, 77.5160), ("Banashankari", 12.9180, 77.5600), ("JP Nagar", 12.9060, 77.6050),
+    ("HSR Layout", 12.9120, 77.6390), ("Bellandur", 12.9260, 77.6760),
+    ("Vijayanagar", 12.9720, 77.5360), ("Basavanagudi", 12.9420, 77.5740), ("Koramangala", 12.9350, 77.6240),
+    ("Indiranagar", 12.9780, 77.6410), ("Marathahalli", 12.9570, 77.7010),
+    ("Peenya", 13.0300, 77.5200), ("Malleshwaram", 13.0030, 77.5700), ("Hebbal", 13.0420, 77.5970),
+    ("Kalyan Nagar", 13.0260, 77.6400), ("KR Puram", 13.0080, 77.6950),
 ]
 
 DEPOTS = [
-    ("D01", "North Medical Supply Depot", 7.0, 13.0),
-    ("D02", "South Medical Supply Depot", 9.0, 5.0),
+    ("D01", "Peenya Medical Supply Depot", 13.0150, 77.5250),
+    ("D02", "Bommanahalli Medical Supply Depot", 12.9050, 77.6230),
 ]
 
 N_AMBULANCES = 20
@@ -61,8 +76,8 @@ BASE_TOTAL_DEMAND = 43.0  # synthetic demand units per hour across the network
 
 
 def _to_latlon(x_km: float, y_km: float) -> tuple[float, float]:
-    lat = ORIGIN_LAT + y_km / 110.57
-    lon = ORIGIN_LON + x_km / (111.32 * math.cos(math.radians(ORIGIN_LAT)))
+    lat = ORIGIN_LAT + y_km / KM_PER_DEG_LAT
+    lon = ORIGIN_LON + x_km / KM_PER_DEG_LON
     return round(lat, 5), round(lon, 5)
 
 
@@ -74,7 +89,8 @@ def build_network(seed: int = 2026) -> dict[str, Any]:
     """Build the default synthetic network deterministically from a seed."""
     rng = np.random.default_rng(seed)
     hospitals: list[dict[str, Any]] = []
-    for hid, name, ftype, x, y, depot in HOSPITALS:
+    for hid, name, ftype, hlat, hlon, depot in HOSPITALS:
+        x, y = _km(hlat, hlon)
         p = FACILITY_PROFILES[ftype]
         lat, lon = _to_latlon(x, y)
         occ = int(round(p["beds"] * rng.uniform(0.58, 0.70)))
@@ -92,19 +108,19 @@ def build_network(seed: int = 2026) -> dict[str, Any]:
         hospitals.append(h)
 
     zones: list[dict[str, Any]] = []
-    # Jittered 5 x 3 grid over a 20 x 20 km region.
     pops = rng.integers(28_000, 95_000, size=15)
     vuln = np.clip(rng.beta(2.2, 3.0, size=15), 0.05, 0.95)
     # Outer zones are made more vulnerable and further from tertiary care on purpose.
     for k in range(15):
         col, row = k % 5, k // 5
-        x = 2.0 + col * 4.0 + rng.uniform(-1.2, 1.2)
-        y = 3.0 + row * 7.0 + rng.uniform(-1.5, 1.5)
+        rng.uniform(-1.2, 1.2), rng.uniform(-1.5, 1.5)  # former grid jitter; kept so later draws are unchanged
+        zname, zlat, zlon = ZONES[k]
+        x, y = _km(zlat, zlon)
         edge_bonus = 0.12 if col in (0, 4) else 0.0
         v = float(min(0.95, vuln[k] + edge_bonus))
         lat, lon = _to_latlon(x, y)
         zones.append({
-            "id": f"Z{k + 1:02d}", "name": ZONE_NAMES[k], "latitude": lat, "longitude": lon,
+            "id": f"Z{k + 1:02d}", "name": zname, "latitude": lat, "longitude": lon,
             "synthetic_population": int(pops[k]), "demand_rate": 0.0,
             "vulnerability_score": round(v, 3), "access_priority": round(1.0 + v, 3),
             "_x": round(x, 2), "_y": round(y, 2),
@@ -116,7 +132,8 @@ def build_network(seed: int = 2026) -> dict[str, Any]:
         PopulationZone(**{k: v for k, v in z.items() if not k.startswith("_")})
 
     depots: list[dict[str, Any]] = []
-    for did, name, x, y in DEPOTS:
+    for did, name, dlat, dlon in DEPOTS:
+        x, y = _km(dlat, dlon)
         lat, lon = _to_latlon(x, y)
         d = SupplyDepot(
             id=did, name=name, latitude=lat, longitude=lon,
@@ -136,7 +153,7 @@ def build_network(seed: int = 2026) -> dict[str, Any]:
 
     connections = _build_connections(hospitals, zones, depots)
     return {
-        "name": "Synthetic Regional Healthcare Network",
+        "name": "Synthetic Bengaluru Healthcare Network",
         "seed": seed,
         "synthetic": True,
         "hospitals": hospitals,
@@ -150,7 +167,7 @@ def build_network(seed: int = 2026) -> dict[str, Any]:
 
 NETWORK_ASSUMPTIONS = [
     "All entities, populations, demand rates and vulnerability scores are synthetic model parameters.",
-    "Coordinates place the network in a fictional region and are illustrative only.",
+    "Locations are real Bengaluru neighbourhoods, used for illustration only; facility names, capacities and populations are synthetic and describe no real hospital.",
     f"Road travel time = straight-line distance at {ROAD_SPEED_KMH:.0f} km/h plus {ROAD_OVERHEAD_MIN:.0f} min overhead per link.",
     "Staff constraint: occupied beds may not exceed available staff x patients-per-staff ratio.",
     "Emergency capacity limits the number of admissions a facility can process per simulated hour.",

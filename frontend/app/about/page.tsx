@@ -9,7 +9,7 @@ export default function About() {
       <PageHeader title="About TWINCARE" description="Healthcare Infrastructure Digital Twin and AI-Powered Resilience Intelligence Platform. A research prototype built for the I-SHC hackathon." />
       <div className="grid max-w-5xl grid-cols-1 gap-4 lg:grid-cols-2">
         <Card title="What it is">
-          <p className="text-[14px] text-ink-2">TWINCARE models a synthetic regional healthcare network (8 hospitals, 15 population zones, 20 ambulances, 2 supply depots) and lets researchers stress it with disruptions, watch failures propagate, and compare coordination strategies under controlled, reproducible conditions.</p>
+          <p className="text-[14px] text-ink-2">TWINCARE models a synthetic healthcare network over real Bengaluru neighbourhoods (8 hospitals, 15 population zones, 20 ambulances, 2 supply depots) and lets researchers stress it with disruptions, watch failures propagate, and compare coordination strategies under controlled, reproducible conditions.</p>
         </Card>
         <Card title="What it is not">
           <ul className="list-disc space-y-1 pl-5 text-[14px] text-ink-2">

@@ -26,8 +26,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {items.map((t) => {
           const Icon = t.tone === "ok" ? CheckCircle2 : t.tone === "error" ? AlertCircle : Info;
           return (
-            <div key={t.id} role={t.tone === "error" ? "alert" : "status"} className="toast-in pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-surface-2 px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
-              <Icon className={`mt-0.5 size-4 shrink-0 ${t.tone === "ok" ? "text-ok" : t.tone === "error" ? "text-crit" : "text-accent"}`} aria-hidden />
+            <div key={t.id} role={t.tone === "error" ? "alert" : "status"} className="toast-in pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-surface-2 px-4 py-3 shadow-[var(--shadow-float)]">
+              <Icon className={`mt-0.5 size-4 shrink-0 ${t.tone === "ok" ? "text-ok-ink" : t.tone === "error" ? "text-crit-ink" : "text-accent"}`} aria-hidden />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-medium text-ink">{t.title}</p>
                 {t.body && <p className="mt-0.5 text-[12px] text-ink-3">{t.body}</p>}
