@@ -11,7 +11,7 @@ import { TwinMap } from "@/components/twin-map";
 import { Segmented, StatusBadge } from "@/components/ui";
 import { clock as fmtClock, FeedEvent, Leg, Playback, VEHICLE_LABEL, Vehicle, VehicleState, vehiclesAt } from "@/lib/playback";
 import type { NetworkView } from "@/lib/types";
-import { Clock, SPEEDS, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
+import { Clock, SPEEDS, useBusyAmbulances, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
 
 export const VEHICLE_INK: Record<VehicleState, string> = {
   available: "#64748b", dispatched: "#f2a900", on_scene: "#f97316", transporting: "#e5484d", returning: "#3b82f6",
@@ -151,9 +151,12 @@ export function ClockFace({ clock, view, label }: { clock: Clock; view: NetworkV
   );
 }
 
-export function Transport({ clock }: { clock: Clock }) {
+export function Transport({ clock, liveOption = false }: { clock: Clock; liveOption?: boolean }) {
   const playing = useClock(clock, (c) => c.playing);
   const speed = useClock(clock, (c) => c.speed);
+  const live = useClock(clock, (c) => c.live);
+  const options = [...(liveOption ? [{ value: "live", label: "Live" }] : []), ...SPEEDS.map((s) => ({ value: s.value as string, label: s.label as string }))];
+  const current = live ? "live" : String(SPEEDS.find((s) => Math.abs(+s.value - speed) < 1e-3)?.value ?? (liveOption ? "" : "0.5"));
   const btn = "flex size-8 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent";
   return (
     <div className="flex items-center gap-1">
@@ -166,7 +169,7 @@ export function Transport({ clock }: { clock: Clock }) {
       </button>
       <button className={btn} onClick={() => clock.step(1)} aria-label="Forward one hour" title="Forward one hour (→)"><ChevronRight className="size-4" /></button>
       <span className="ml-2" />
-      <Segmented label="Replay speed" value={String(SPEEDS.find((s) => Math.abs(+s.value - speed) < 1e-3)?.value ?? "0.5")} onChange={(v) => clock.setSpeed(+v)} options={SPEEDS.map((s) => ({ value: s.value, label: s.label }))} />
+      <Segmented label="Replay speed" value={current} onChange={(v) => (v === "live" ? clock.goLive() : clock.setSpeed(+v))} options={options} />
     </div>
   );
 }
@@ -274,6 +277,7 @@ export function EventFeed({ clock, feed, onPick }: { clock: Clock; feed: FeedEve
 function ReplayPane({ clock, simId, title }: { clock: Clock; simId: string; title: string }) {
   const d = usePlaybackData(simId);
   const { view, legsBy } = usePlaybackView(clock, d.data);
+  const busy = useBusyAmbulances(clock, d.data ? legsBy : null);
   if (d.error) return <p className="text-[13px] text-crit-ink">{d.error}</p>;
   if (!view) return <div className="h-[440px] animate-pulse rounded-xl border border-line bg-[var(--map-bg)]" />;
   const unmet = Object.values(d.data!.pb.frames[Math.min(d.data!.pb.frames.length - 1, view.hour)].zones).reduce((a, z) => a + z.unmet, 0);
@@ -285,7 +289,7 @@ function ReplayPane({ clock, simId, title }: { clock: Clock; simId: string; titl
       <p className="mt-2 text-[12px] text-ink-3">
         Hour {view.hour}: <span className="num text-ink-2">{view.summary.overloaded_hospitals.length}</span> overloaded ·{" "}
         <span className="num text-ink-2">{view.summary.short_hospitals.length}</span> short of supplies ·{" "}
-        <span className="num text-ink-2">{view.summary.active_ambulances}/{view.summary.ambulances}</span> ambulances busy ·{" "}
+        <span className="num text-ink-2">{busy ?? view.summary.active_ambulances}/{view.summary.ambulances}</span> ambulances busy ·{" "}
         <span className="num text-ink-2">{unmet}</span> unmet this hour
       </p>
     </div>

@@ -113,6 +113,20 @@ export const VEHICLE_LABEL: Record<VehicleState, string> = {
 };
 
 /** Index legs per ambulance once; positions are then looked up per animation frame. */
+/** Ambulances not free at `time`, read from the trip log (same rule as the engine: driving out,
+    on scene, carrying a patient or returning all count as busy). Changes minute by minute. */
+export function busyAt(time: number, legsBy: Map<string, Leg[]>): number {
+  let busy = 0;
+  for (const legs of legsBy.values()) {
+    let lo = 0, hi = legs.length - 1, idx = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (legs[mid][1] <= time) { idx = mid; lo = mid + 1; } else hi = mid - 1; }
+    if (idx < 0) continue;
+    const [, , t1, , , phase] = legs[idx];
+    if (time < t1 || phase !== "returning") busy += 1;
+  }
+  return busy;
+}
+
 export function indexLegs(legs: Leg[]): Map<string, Leg[]> {
   const by = new Map<string, Leg[]>();
   for (const l of legs) {

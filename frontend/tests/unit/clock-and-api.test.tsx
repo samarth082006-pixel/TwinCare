@@ -18,6 +18,23 @@ describe("Clock", () => {
     c.step(-20);
     expect(c.time).toBe(0);
   });
+
+  it("goes live in step with the wall clock and leaves live mode on any manual control", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(3_600_000 * 100)); // 100 real hours since the epoch
+    const c = new Clock();
+    c.setMax(72);
+    c.goLive();
+    expect(c.live && c.playing).toBe(true);
+    expect(c.speed).toBeCloseTo(1 / 60);
+    expect(c.time).toBeCloseTo((360_000 / 60) % 72); // one simulated hour per real minute, looped
+    c.seek(5);
+    expect(c.live).toBe(false);
+    c.goLive();
+    c.pause();
+    expect(c.live).toBe(false);
+    vi.useRealTimers();
+  });
 });
 
 describe("Transport controls", () => {
@@ -29,6 +46,16 @@ describe("Transport controls", () => {
     expect(c.time).toBe(1);
     fireEvent.click(screen.getByRole("radio", { name: "3 h/s" }));
     expect(c.speed).toBe(3);
+    act(() => c.pause());
+  });
+
+  it("offers a Live option that returns to live mode", () => {
+    const c = new Clock();
+    c.setMax(24);
+    render(<Transport clock={c} liveOption />);
+    fireEvent.click(screen.getByRole("radio", { name: "Live" }));
+    expect(c.live).toBe(true);
+    expect(screen.getByRole("radio", { name: "Live" }).getAttribute("aria-checked")).toBe("true");
     act(() => c.pause());
   });
 });

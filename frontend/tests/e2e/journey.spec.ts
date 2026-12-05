@@ -54,9 +54,18 @@ test("navigate, build a scenario, launch it and replay it in the twin", async ({
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await expect(page.locator(".tw-hospital")).toHaveCount(8);
   await expect(page.locator(".tw-depot")).toHaveCount(2);
+  // The run opens live and already moving; pausing and rewinding leaves live mode
+  await expect(page.getByText("Live", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Live", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText(/ambulances out/)).toBeVisible();
+  await page.getByRole("button", { name: "Pause" }).click();
+  await page.getByRole("slider", { name: "Simulated time" }).press("Home");
   await page.getByRole("button", { name: "Forward one hour" }).click();
   await page.getByRole("button", { name: "Forward one hour" }).click();
   await expect(page.getByText("T+02:00").first()).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Live", exact: true })).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("radio", { name: "Live", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
 
   // Search selects an entity and opens its details
   await page.getByLabel("Find an entity on the map").fill("A01");

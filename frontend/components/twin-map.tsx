@@ -104,6 +104,8 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
       const far = () => box.current?.classList.toggle("tw-far", m0.getZoom() < 12.4);
       m0.on("zoom", far);
       m0.on("load", far);
+      m0.once("idle", far);
+      far();
       m0.on("click", pick);
       m0.on("mousemove", (e) => {
         const m = map!;

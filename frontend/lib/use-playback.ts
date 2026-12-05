@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api, errorText } from "./api";
-import { indexLegs, Playback, viewAt, withDerived } from "./playback";
+import { busyAt, indexLegs, Leg, Playback, viewAt, withDerived } from "./playback";
 import type { NetworkView } from "./types";
 
 export const SPEEDS = [
@@ -19,11 +19,16 @@ export const SPEEDS = [
   { value: "3", label: "3 h/s" },
 ] as const;
 
+/** Live pace: one simulated hour per real minute. */
+export const LIVE_SPEED = 1 / 60;
+
 export class Clock {
   time = 0;
   playing = false;
   speed = 0.5; // simulated hours per real second
   max = 0;
+  /** Live: runs by itself at LIVE_SPEED, in step with the wall clock, looping at the end. */
+  live = false;
   private listeners = new Set<() => void>();
   private raf = 0;
   private last = 0;
@@ -35,10 +40,20 @@ export class Clock {
   private emit() { this.listeners.forEach((l) => l()); }
 
   setMax(max: number) { this.max = max; if (this.time > max) this.seek(max); }
-  seek(t: number) { this.time = Math.max(0, Math.min(this.max, t)); this.emit(); }
+  seek(t: number) { this.live = false; this.time = Math.max(0, Math.min(this.max, t)); this.emit(); }
   step(dh: number) { this.pause(); this.seek(Math.floor(this.time + 1e-6) + dh); }
-  setSpeed(s: number) { this.speed = s; this.emit(); }
+  setSpeed(s: number) { this.live = false; this.speed = s; this.emit(); }
   toggle() { if (this.playing) this.pause(); else this.play(); }
+  /** Where a live run is right now: the same moment for everyone who opens it. */
+  liveTime() { return this.max ? ((Date.now() / 1000) * LIVE_SPEED) % this.max : 0; }
+  goLive() {
+    if (!this.max) return;
+    this.pause();
+    this.time = this.liveTime();
+    this.speed = LIVE_SPEED;
+    this.live = true;
+    this.play();
+  }
   play() {
     if (this.playing || !this.max) return;
     if (this.time >= this.max - 1e-6) this.time = 0;
@@ -49,14 +64,17 @@ export class Clock {
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
       this.time = Math.min(this.max, this.time + dt * this.speed);
-      if (this.time >= this.max) this.playing = false;
+      if (this.time >= this.max) {
+        if (this.live) this.time = this.liveTime(); // loop, staying in step with the wall clock
+        else this.playing = false;
+      }
       this.emit();
       if (this.playing) this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
     this.emit();
   }
-  pause() { this.playing = false; cancelAnimationFrame(this.raf); this.emit(); }
+  pause() { this.playing = false; this.live = false; cancelAnimationFrame(this.raf); this.emit(); }
 }
 
 /** Subscribe to a value derived from the clock; re-renders only when that value changes. */
@@ -112,4 +130,10 @@ export function usePlaybackView(clock: Clock, data: Loaded | null) {
   useEffect(() => { if (data) clock.setMax(data.pb.duration); }, [clock, data]);
   const view = views.length ? views[Math.min(views.length - 1, hour)] : null;
   return { hour, view, views, legsBy };
+}
+
+/** Ambulances busy at the clock's current minute, from the trip log. */
+export function useBusyAmbulances(clock: Clock, legsBy: Map<string, Leg[]> | null | undefined) {
+  const minute = useClock(clock, (c) => Math.floor(c.time * 60));
+  return useMemo(() => (legsBy ? busyAt(minute / 60, legsBy) : null), [minute, legsBy]);
 }

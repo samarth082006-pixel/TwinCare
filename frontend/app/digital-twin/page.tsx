@@ -7,7 +7,7 @@ import { DEFAULT_FILTERS, EntityKind, Filters, Selection } from "@/components/ne
 import { Basemap, TwinMap } from "@/components/twin-map";
 import { EventFeed, Timeline, Transport, VehicleDetail } from "@/components/simulator";
 import { clock as fmtClock } from "@/lib/playback";
-import { Clock, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
+import { Clock, useBusyAmbulances, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
 import { Button, ConfirmDialog, Drawer, Empty, ErrorState, inputCls, KV, Loading, Segmented, StatusBadge, Tag, Toggle } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { fmt, pct, STRATEGY_LABEL } from "@/lib/format";
@@ -41,6 +41,11 @@ export default function DigitalTwin() {
   const initial = useApi<NetworkView>(chosen ? null : "/api/network?view=initial");
   const v = chosen ? simView : initial.data;
   const pb = pbData.data?.pb;
+  const busy = useBusyAmbulances(clock, pb ? legsBy : null);
+
+  // A recorded run opens live: already running at one simulated hour per real minute, in step
+  // with the wall clock. Dragging the timeline, stepping or pausing leaves live mode.
+  useEffect(() => { if (pb) clock.goLive(); }, [pb, clock]);
 
   // Keyboard: space plays or pauses, arrows step one hour.
   useEffect(() => {
@@ -57,6 +62,7 @@ export default function DigitalTwin() {
   }, [pb, clock]);
 
   const choose = (id: string) => {
+    if (id === (chosen || "initial")) return;
     clock.pause();
     clock.seek(0);
     setSimId(id);
@@ -179,7 +185,7 @@ export default function DigitalTwin() {
       </div>
 
       {/* Top centre: the operations clock */}
-      {pb && v && <SimClock clock={clock} view={v} name={meta?.scenario_name || pb.scenario_name} strategy={STRATEGY_LABEL[meta?.strategy || pb.strategy] || ""} glass={glass} />}
+      {pb && v && <SimClock clock={clock} view={v} busy={busy} name={meta?.scenario_name || pb.scenario_name} strategy={STRATEGY_LABEL[meta?.strategy || pb.strategy] || ""} glass={glass} />}
 
       {/* Right: inspector */}
       {v && (
@@ -205,7 +211,7 @@ export default function DigitalTwin() {
                     const kind = id.startsWith("H") ? "hospital" : id.startsWith("Z") ? "zone" : id.startsWith("D") ? "depot" : id.startsWith("A") ? "ambulance" : null;
                     if (kind) select({ kind, id });
                   }} />
-                ) : <Summary v={v} chosen={!!chosen} />}
+                ) : <Summary v={v} chosen={!!chosen} busy={busy} />}
               </div>
               <div className="border-t border-line px-4 py-3"><MapKey /></div>
             </>
@@ -217,7 +223,7 @@ export default function DigitalTwin() {
       {pb && (
         <div className={`absolute bottom-3 left-3 z-10 rounded-xl px-4 pt-3 pb-2 right-3 lg:right-[404px] ${glass}`}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <Transport clock={clock} />
+            <Transport clock={clock} liveOption />
             <span className="hidden text-[12px] text-ink-3 xl:inline">Space to play · ← → one hour · drag to pan, right-drag to tilt</span>
           </div>
           <Timeline clock={clock} pb={pb} legend={false} />
@@ -232,9 +238,11 @@ export default function DigitalTwin() {
   );
 }
 
-function SimClock({ clock, view, name, strategy, glass }: { clock: Clock; view: NetworkView; name: string; strategy: string; glass: string }) {
+function SimClock({ clock, view, busy, name, strategy, glass }: { clock: Clock; view: NetworkView; busy: number | null; name: string; strategy: string; glass: string }) {
   const minute = useClock(clock, (c) => Math.floor(c.time * 60));
+  const live = useClock(clock, (c) => c.live);
   const c = fmtClock(minute / 60);
+  const out = busy ?? view.summary.active_ambulances, total = view.summary.ambulances;
   return (
     <div className={`pointer-events-none absolute top-3 left-1/2 z-10 hidden -translate-x-1/2 items-center gap-4 rounded-xl px-4 py-2 md:flex ${glass}`}>
       <div className="text-right">
@@ -246,6 +254,12 @@ function SimClock({ clock, view, name, strategy, glass }: { clock: Clock; view: 
         <div className="num text-[22px] leading-6 font-medium text-ink">{c.hhmm}</div>
         <div className="num text-[11px] text-ink-3">Day {c.day} · {c.tplus}</div>
       </div>
+      <div className="h-8 w-px bg-line" />
+      <div>
+        <div className={`num text-[22px] leading-6 font-medium ${out >= total ? "text-warn-ink" : "text-ink"}`}>{out}<span className="text-[13px] text-ink-3">/{total}</span></div>
+        <div className="text-[11px] text-ink-3">ambulances out</div>
+      </div>
+      {live && <span className="flex items-center gap-1.5 rounded-full bg-[color-mix(in_oklab,var(--crit)_18%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-crit-ink"><span className="size-1.5 animate-pulse rounded-full bg-crit" aria-hidden />Live</span>}
       <StatusBadge status={view.network_status} label={view.network_status.replace("_", " ")} />
     </div>
   );
@@ -267,13 +281,13 @@ function MapKey() {
   );
 }
 
-function Summary({ v, chosen }: { v: NetworkView; chosen: boolean }) {
+function Summary({ v, chosen, busy }: { v: NetworkView; chosen: boolean; busy: number | null }) {
   return (
     <>
       <p className="mb-4 text-[13px] text-ink-3">{chosen ? `State at hour ${v.hour}.` : "Before any disruption."} Select anything on the map for details.</p>
       <KV rows={[
         ["Usable beds", fmt(v.summary.total_beds, 0)], ["Occupied", fmt(v.summary.occupied_beds, 0)], ["Available", fmt(v.summary.available_beds, 0)],
-        ["Ambulances busy", `${v.summary.active_ambulances} / ${v.summary.ambulances}`], ["Demand rate", `${fmt(v.summary.demand_rate, 1)} /h`],
+        ["Ambulances busy", `${busy ?? v.summary.active_ambulances} / ${v.summary.ambulances}`], ["Demand rate", `${fmt(v.summary.demand_rate, 1)} /h`],
         ["Waiting demand", fmt(v.waiting, 0)], ["Closed links", fmt(v.summary.closed_links, 0)],
         ["Overloaded", v.summary.overloaded_hospitals.join(", ") || "none"], ["Supply shortage", v.summary.short_hospitals.join(", ") || "none"],
       ]} />

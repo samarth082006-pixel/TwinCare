@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clock, indexLegs, Leg, vehiclesAt, viewAt, withDerived, type Frame } from "@/lib/playback";
+import { busyAt, clock, indexLegs, Leg, vehiclesAt, viewAt, withDerived, type Frame } from "@/lib/playback";
 import type { NetworkView } from "@/lib/types";
 
 const base = {
@@ -68,5 +68,20 @@ describe("clock", () => {
   it("formats simulated time as day and wall time", () => {
     expect(clock(0)).toEqual({ day: 1, hhmm: "00:00", tplus: "T+00:00" });
     expect(clock(35.5)).toEqual({ day: 2, hhmm: "11:30", tplus: "T+35:30" });
+  });
+});
+
+describe("busyAt", () => {
+  it("counts ambulances out from the trip log, minute by minute", () => {
+    const legs: Leg[] = [
+      ["A1", 1, 1.5, "Z1", "Z2", "dispatched"], ["A1", 1.5, 2, "Z2", "H1", "transporting"], ["A1", 2.2, 2.8, "H1", "Z1", "returning"],
+      ["A2", 1.2, 1.4, "Z3", "Z3", "dispatched"],
+    ];
+    const by = indexLegs(legs);
+    expect(busyAt(0.5, by)).toBe(0); // nobody sent yet
+    expect(busyAt(1.3, by)).toBe(2); // both driving out
+    expect(busyAt(2.1, by)).toBe(2); // A1 handing over at the hospital, A2 on scene
+    expect(busyAt(2.5, by)).toBe(2); // A1 returning still counts as out
+    expect(busyAt(3, by)).toBe(1); // A1 back at base
   });
 });
