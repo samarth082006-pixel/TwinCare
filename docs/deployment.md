@@ -20,6 +20,7 @@ The blueprint targets Render's **free** instance. Environment variables:
 | `TWINCARE_DB_PATH` | `./data/twincare.db` |
 | `DATABASE_URL` | optional PostgreSQL URL; when set, all data is stored there instead of the SQLite file |
 | `TWINCARE_LOG_FORMAT` | `json` (one structured line per request) |
+| `TWINCARE_DEMO_ON_START` | `true` (default): when the database has no finished runs, run one Heatwave demo mission in the background at startup, so the Digital Twin and Overview are never empty after a host wipes its disk |
 | `TWINCARE_LLM_PROVIDER` | `auto`; or `openai_compatible`, `anthropic`, `none` |
 | `TWINCARE_LLM_BASE_URL`, `TWINCARE_LLM_MODEL`, `TWINCARE_LLM_API_KEY` | optional open-source model endpoint (OpenAI-compatible), e.g. a hosted vLLM or Ollama server |
 | `ANTHROPIC_API_KEY` | optional alternative provider. All LLM settings can be left empty: the narrative layer is supplementary |

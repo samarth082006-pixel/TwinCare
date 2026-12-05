@@ -184,12 +184,39 @@ def update_scenario(scenario_id: str, body: ScenarioIn):
 
 
 @router.delete("/scenarios/{scenario_id}", tags=["scenarios"])
-def delete_scenario(scenario_id: str):
+def delete_scenario(scenario_id: str, include_runs: bool = Query(False, description="Also delete every run, exercise, experiment and report made from it.")):
     sc = _get("scenarios", "Scenario", scenario_id)
     if sc["status"] == "running":
         raise APIError(409, "conflict", "This scenario is running and cannot be deleted.")
-    get_repo().delete("scenarios", scenario_id)
-    return {"deleted": scenario_id}
+    repo = get_repo()
+    removed: dict[str, int] = {}
+    if include_runs:
+        sims = repo.list("simulations", ref=scenario_id, limit=500)
+        arenas = repo.list("arena_runs", ref=scenario_id, limit=500)
+        exps = repo.list("experiments", ref=scenario_id, limit=500)
+        if any(d.get("status") == "running" for d in sims + arenas + exps):
+            raise APIError(409, "conflict", "A run from this scenario is still going. Wait for it to finish, then delete.")
+
+        def drop(coll: str, doc_id: str) -> None:
+            repo.delete(coll, doc_id)
+            removed[coll] = removed.get(coll, 0) + 1
+
+        active = (twin.twin_record() or {}).get("active_simulation_id")
+        for sim in sims:
+            for coll in ("agent_decisions", "optimisation_runs", "reports"):
+                for d in repo.list(coll, ref=sim["id"], limit=500):
+                    drop(coll, d["id"])
+            if repo.get("simulation_data", sim["id"]):
+                drop("simulation_data", sim["id"])
+            drop("simulations", sim["id"])
+            if sim["id"] == active:
+                twin.set_active(None)
+        for doc, coll in [(a, "arena_runs") for a in arenas] + [(e, "experiments") for e in exps]:
+            for d in repo.list("reports", ref=doc["id"], limit=500):
+                drop("reports", d["id"])
+            drop(coll, doc["id"])
+    repo.delete("scenarios", scenario_id)
+    return {"deleted": scenario_id, "removed": removed}
 
 
 @router.post("/scenarios/{scenario_id}/validate", response_model=ValidationResult, tags=["scenarios"])

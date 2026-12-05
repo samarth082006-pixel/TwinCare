@@ -16,7 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.routes import APIError, router
 from app.core.config import settings
 from app.database.repository import get_repo
-from app.services import twin
+from app.services import demo, twin
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
@@ -46,6 +46,8 @@ def startup() -> None:
         if sc.get("status") == "running":
             sc["status"] = "failed"
             repo.put("scenarios", sc)
+    if settings.demo_on_start:
+        demo.start_if_needed()
 
 
 

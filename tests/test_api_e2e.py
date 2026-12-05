@@ -127,6 +127,14 @@ def test_red_blue_exercise_flow():
         assert rep["kind"] == "arena" and len(rep["sections"]) == 15
         assert c.get(f"/api/reports/{rep['id']}/export?format=csv").text.startswith("exercise_id,metric")
 
+        # Deleting the scenario with include_runs removes everything made from it
+        sims = [ex["attack_simulation_id"], ex["defended_simulation_id"]]
+        out = c.delete(f"/api/scenarios/{sc['id']}?include_runs=true").json()
+        assert out["removed"]["simulations"] == 2 and out["removed"]["arena_runs"] == 1 and out["removed"]["reports"] == 1
+        assert c.get(f"/api/exercises/{ex['id']}").status_code == 404
+        assert all(c.get(f"/api/simulations/{s}").status_code == 404 for s in sims)
+        assert c.get(f"/api/reports/{rep['id']}").status_code == 404
+
 
 def test_error_format():
     with TestClient(app) as c:
@@ -134,3 +142,18 @@ def test_error_format():
         assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
         r = c.post("/api/scenarios", json={"name": "x"})
         assert r.status_code == 422 and r.json()["error"]["code"] == "validation_error"
+
+
+def test_demo_mission_runs_once_from_the_engine():
+    from app.services import demo
+    from app.database.repository import get_repo
+    with TestClient(app):
+        repo = get_repo()
+        had_runs = any(x.get("status") == "completed" for x in repo.list("simulations", limit=200))
+        assert demo.needed() is (not had_runs)
+        demo.run()
+        sc = next(x for x in repo.list("scenarios", limit=500) if x["name"] == demo.DEMO_NAME)
+        run = repo.list("arena_runs", ref=sc["id"], limit=5)[0]
+        assert run["status"] == "completed" and run["defended_simulation_id"]
+        assert repo.get("simulations", run["attack_simulation_id"])["status"] == "completed"
+        assert demo.needed() is False  # a second start does not run it again

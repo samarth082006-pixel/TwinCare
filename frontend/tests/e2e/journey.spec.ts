@@ -1,5 +1,22 @@
 import { expect, test } from "@playwright/test";
 
+const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// Names of scenarios this run created; each is deleted with everything made from it, so tests
+// never leave data behind (including when they run against the live site).
+const created: string[] = [];
+test.afterEach(async ({ request }) => {
+  if (!created.length) return;
+  const list: { id: string; name: string }[] = await (await request.get(`${apiBase}/api/scenarios?limit=500`)).json();
+  for (const sc of list.filter((x) => created.includes(x.name))) {
+    for (let i = 0; i < 30; i++) {
+      const r = await request.delete(`${apiBase}/api/scenarios/${sc.id}?include_runs=true`);
+      if (r.status() !== 409) break; // 409: a run is still finishing
+      await new Promise((res) => setTimeout(res, 5000));
+    }
+  }
+  created.length = 0;
+});
+
 test("navigate, build a scenario, launch it and replay it in the twin", async ({ page }) => {
   // Navigation
   await page.goto("/dashboard");
@@ -15,6 +32,7 @@ test("navigate, build a scenario, launch it and replay it in the twin", async ({
   await expect(page.getByText("At least 3 characters.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Disruptions" }).last()).toBeDisabled();
   const scenarioName = `E2E heatwave ${Date.now()}`;
+  created.push(scenarioName);
   await name.fill(scenarioName);
   await page.getByRole("button", { name: /Length of the run/ }).click();
   await page.getByLabel("Simulated hours").fill("24");
@@ -48,10 +66,11 @@ test("navigate, build a scenario, launch it and replay it in the twin", async ({
 
 test("red team finds problems, blue team fixes are chosen and tested", async ({ page, request }) => {
   test.setTimeout(400_000);
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiUrl = apiBase;
   const meta = await (await request.get(`${apiUrl}/api/scenarios/templates`)).json();
   const tpl = meta.templates.find((t: { key: string }) => t.key === "compound");
   const name = `E2E exercise ${Date.now()}`;
+  created.push(name);
   expect((await request.post(`${apiUrl}/api/scenarios`, { data: { name, disruption_events: tpl.disruption_events, simulation_duration: 48 } })).ok()).toBeTruthy();
 
   await page.goto("/scenarios");

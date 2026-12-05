@@ -42,6 +42,8 @@ class Settings:
     llm_model_override: str | None = field(default_factory=lambda: os.getenv("TWINCARE_LLM_MODEL") or None)
     llm_enabled: bool = field(default_factory=lambda: os.getenv("TWINCARE_LLM_ENABLED", "true").lower() == "true")
     log_format: str = field(default_factory=lambda: os.getenv("TWINCARE_LOG_FORMAT", "text").lower())
+    # Run one demo mission at startup when the database holds no finished runs, so the twin is never empty.
+    demo_on_start: bool = field(default_factory=lambda: os.getenv("TWINCARE_DEMO_ON_START", "true").lower() == "true")
 
     @property
     def resolved_llm_provider(self) -> str:
