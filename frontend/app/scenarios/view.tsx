@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Pencil, Play, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Copy, Pencil, Play, Plus, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -9,6 +9,7 @@ import { Button, Card, ConfirmDialog, cx, Empty, ErrorState, Field, inputCls, Lo
 import { api, errorText } from "@/lib/api";
 import { STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi, useJobStream } from "@/lib/hooks";
+import { useToast } from "@/lib/toast";
 import { useTwin } from "@/lib/twin-context";
 import type { DisruptionEvent, DisruptionType, NetworkView, Scenario, Simulation, Template } from "@/lib/types";
 
@@ -25,17 +26,27 @@ export default function ScenarioLab() {
   const [draft, setDraft] = useState<Draft | null>(params.get("new") ? { name: "", description: "", category: "custom", disruption_events: [], simulation_duration: 72, random_seed: 42 } : null);
   const [launchFor, setLaunchFor] = useState<Scenario | null>(null);
   const [toDelete, setToDelete] = useState<Scenario | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const { toast } = useToast();
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ key: "name" | "status" | "updated_at" | "simulation_duration"; dir: 1 | -1 }>({ key: "updated_at", dir: -1 });
+  const rows = (scenarios.data || [])
+    .filter((s) => !query.trim() || `${s.name} ${s.category} ${s.status} ${s.disruption_events.map((e) => e.type).join(" ")}`.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => (a[sort.key] < b[sort.key] ? -1 : a[sort.key] > b[sort.key] ? 1 : 0) * sort.dir);
+  const sortHead = (key: typeof sort.key, text: string) => (
+    <button className="inline-flex items-center gap-1 hover:text-ink" onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))} aria-label={`Sort by ${text}`}>
+      {text}{sort.key === key && <span aria-hidden>{sort.dir === 1 ? "↑" : "↓"}</span>}
+    </button>
+  );
 
 
   const del = async () => {
     if (!toDelete) return;
     try {
       await api.del(`/api/scenarios/${toDelete.id}`);
-      setMessage(`Deleted "${toDelete.name}".`);
+      toast({ title: `Deleted "${toDelete.name}"` });
       scenarios.reload();
     } catch (e) {
-      setMessage(errorText(e));
+      toast({ tone: "error", title: "Could not delete the scenario", body: errorText(e) });
     }
     setToDelete(null);
   };
@@ -47,15 +58,14 @@ export default function ScenarioLab() {
         description="Configure emergency scenarios, validate them, and run them through the simulation engine."
         actions={!draft && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setDraft({ name: "", description: "", category: "custom", disruption_events: [], simulation_duration: 72, random_seed: 42 })}>New scenario</Button>}
       />
-      {message && <div className="mb-3"><Notice tone="ok">{message}</Notice></div>}
 
       <AnimatePresence mode="wait">
         {draft && meta.data && net.data ? (
           <motion.div key="builder" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mb-6">
             <Builder
-              initial={draft} templates={meta.data.templates} types={meta.data.disruption_types} net={net.data}
+              key={`${draft.id || "new"}:${draft.name}`} initial={draft} templates={meta.data.templates} types={meta.data.disruption_types} net={net.data}
               onCancel={() => setDraft(null)}
-              onSaved={(sc, launch) => { setDraft(null); scenarios.reload(); setMessage(`Saved "${sc.name}" (${sc.status}).`); if (launch) setLaunchFor(sc); }}
+              onSaved={(sc, launch) => { setDraft(null); scenarios.reload(); toast({ tone: sc.status === "validated" ? "ok" : "info", title: `Saved "${sc.name}"`, body: sc.status === "validated" ? "Validated and ready to launch." : `Status: ${sc.status}. Fix the validation errors before launching.` }); if (launch) setLaunchFor(sc); }}
             />
           </motion.div>
         ) : draft ? <Loading label="Loading templates and network" /> : null}
@@ -63,14 +73,16 @@ export default function ScenarioLab() {
 
       {launchFor && <LaunchPanel scenario={launchFor} onClose={() => { setLaunchFor(null); scenarios.reload(); }} />}
 
-      <Card title="Saved scenarios" subtitle="Lifecycle: draft → validated → ready → running → completed (or failed)" bodyClass="p-0">
+      <Card title="Saved scenarios" subtitle="Lifecycle: draft → validated → ready → running → completed (or failed)" bodyClass="p-0"
+        actions={<input className={`${inputCls} w-64`} placeholder="Filter scenarios" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Filter scenarios" />}>
         {scenarios.error ? <div className="p-4"><ErrorState message={scenarios.error} onRetry={scenarios.reload} /></div>
           : !scenarios.data ? <div className="px-4"><Loading /></div>
           : scenarios.data.length === 0 ? (
             <div className="p-4"><Empty title="No scenarios yet" action={<Button variant="primary" onClick={() => setDraft({ name: "", description: "", category: "custom", disruption_events: [], simulation_duration: 72, random_seed: 42 })}>Create the first scenario</Button>}>Start from a template such as Heatwave or Compound Emergency, or build one from scratch.</Empty></div>
           ) : (
-            <Table head={["Scenario", "Disruptions", "Duration", "Seed", "Origin", "Status", "Updated", ""]}>
-              {scenarios.data.map((s) => (
+            <Table head={[sortHead("name", "Scenario"), "Disruptions", sortHead("simulation_duration", "Duration"), "Seed", "Origin", sortHead("status", "Status"), sortHead("updated_at", "Updated"), ""]}>
+              {rows.length === 0 && <tr><Td><span className="text-ink-3">No scenarios match “{query}”.</span></Td></tr>}
+              {rows.map((s) => (
                 <tr key={s.id} className="hover:bg-surface-2/50">
                   <Td>
                     <div className="font-medium text-ink">{s.name}</div>
@@ -86,6 +98,7 @@ export default function ScenarioLab() {
                     <div className="flex justify-end gap-1.5">
                       <Button size="sm" variant="primary" icon={<Play className="size-3.5" />} disabled={!s.validation?.valid || s.status === "running"} onClick={() => setLaunchFor(s)} title={!s.validation?.valid ? "Fix validation errors first" : undefined}>Launch</Button>
                       <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} disabled={s.status === "running"} onClick={() => setDraft({ id: s.id, name: s.name, description: s.description, category: s.category, disruption_events: s.disruption_events, simulation_duration: s.simulation_duration, random_seed: s.random_seed })}>Edit</Button>
+                      <Button size="sm" variant="ghost" icon={<Copy className="size-3.5" />} onClick={() => setDraft({ name: `${s.name} (copy)`.slice(0, 120), description: s.description, category: s.category, disruption_events: s.disruption_events.map((e) => ({ ...e })), simulation_duration: s.simulation_duration, random_seed: s.random_seed })} title="Open a copy in the builder">Duplicate</Button>
                       <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} disabled={s.status === "running"} onClick={() => setToDelete(s)}>Delete</Button>
                     </div>
                   </Td>
@@ -166,7 +179,7 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
     <Card
       title={d.id ? `Edit scenario` : "New scenario"}
       subtitle="Synthetic disruptions only. Values are model parameters, not forecasts."
-      actions={<Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>}
+      actions={<div className="flex gap-1.5"><Button variant="ghost" size="sm" icon={<RotateCcw className="size-3.5" />} onClick={() => { setD(initial); setStep(initial.id ? 1 : 0); }} title="Discard changes made in this builder">Reset</Button><Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button></div>}
     >
       <ol className="mb-5 flex flex-wrap gap-2" aria-label="Steps">
         {STEPS.map((s, i) => (
@@ -340,6 +353,7 @@ function Timeline({ events, duration, types }: { events: DisruptionEvent[]; dura
 // ----------------------------------------------------------------- launch
 function LaunchPanel({ scenario, onClose }: { scenario: Scenario; onClose: () => void }) {
   const { reloadOverview } = useTwin();
+  const { toast } = useToast();
   const [strategy, setStrategy] = useState<"baseline" | "coordinated" | "equity">("baseline");
   const [seed, setSeed] = useState(scenario.random_seed);
   const [sim, setSim] = useState<Simulation | null>(null);
@@ -361,6 +375,7 @@ function LaunchPanel({ scenario, onClose }: { scenario: Scenario; onClose: () =>
     setError(null);
     try {
       setSim(await api.post<Simulation>("/api/simulations/run", { scenario_id: scenario.id, strategy, random_seed: seed }));
+      toast({ tone: "info", title: `Simulation started: ${scenario.name}`, body: `${STRATEGY_LABEL[strategy]} · seed ${seed}` });
     } catch (e) {
       setError(errorText(e));
     } finally {

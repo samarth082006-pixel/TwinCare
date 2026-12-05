@@ -9,9 +9,10 @@ import { DEFAULT_FILTERS, EntityKind, Filters, GraphLegend, LinkKind, NetworkGra
 import { ClockFace, EventFeed, Timeline, Transport, VehicleDetail, VehicleLayer, VehicleLegend } from "@/components/simulator";
 import { useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
 import { Button, Card, ConfirmDialog, Drawer, Empty, ErrorState, inputCls, KV, Loading, PageHeader, Segmented, StatusBadge, Tag, Toggle } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, errorText } from "@/lib/api";
 import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { useToast } from "@/lib/toast";
 import { useTwin } from "@/lib/twin-context";
 import type { EventRec, NetworkView, Propagation, Simulation } from "@/lib/types";
 
@@ -20,6 +21,7 @@ type SidePane = "feed" | "summary";
 
 export default function DigitalTwin() {
   const { overview, reloadOverview } = useTwin();
+  const { toast } = useToast();
   const sims = useApi<Simulation[]>("/api/simulations?limit=40");
   const completed = (sims.data || []).filter((s) => s.status === "completed");
   const activeId = overview?.view.simulation_id || null;
@@ -62,13 +64,20 @@ export default function DigitalTwin() {
   };
   const reset = async () => {
     setConfirmReset(false);
-    await api.post("/api/network/reset");
+    try {
+      await api.post("/api/network/reset");
+      toast({ title: "Twin reset to the initial network state" });
+    } catch (e) {
+      toast({ tone: "error", title: "Reset failed", body: errorText(e) });
+      return;
+    }
     choose("initial");
     reloadOverview();
   };
   const activate = async () => {
     if (!chosen) return;
     await api.post(`/api/simulations/${chosen}/activate`);
+    toast({ title: "Dashboard now shows this run" });
     reloadOverview();
   };
   const select = (s: Selection) => {

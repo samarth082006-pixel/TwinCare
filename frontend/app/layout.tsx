@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { Suspense } from "react";
 import { AppShell } from "@/components/shell";
+import { ToastProvider } from "@/lib/toast";
 import { TwinProvider } from "@/lib/twin-context";
 import "./globals.css";
 
@@ -18,9 +19,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${plexSans.variable} ${plexMono.variable} antialiased`}>
       <body>
         <TwinProvider>
-          <Suspense>
-            <AppShell>{children}</AppShell>
-          </Suspense>
+          <ToastProvider>
+            <Suspense>
+              <AppShell>{children}</AppShell>
+            </Suspense>
+          </ToastProvider>
         </TwinProvider>
       </body>
     </html>

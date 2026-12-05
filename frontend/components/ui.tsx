@@ -262,7 +262,7 @@ export function Drawer({ open, onClose, title, children }: { open: boolean; onCl
           className="flex h-full w-full flex-col border-l border-line bg-surface outline-none"
         >
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
-            <div className="min-w-0 font-medium text-ink">{title}</div>
+            <h2 className="min-w-0 text-[14px] font-medium text-ink">{title}</h2>
             <button onClick={onClose} className="rounded p-1 text-ink-3 hover:bg-surface-2 hover:text-ink" aria-label="Close details">
               <X className="size-4" />
             </button>

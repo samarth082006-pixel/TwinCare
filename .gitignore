@@ -26,3 +26,7 @@ frontend/next-env.d.ts
 Thumbs.db
 .vscode/
 .idea/
+
+# test output
+frontend/test-results/
+frontend/playwright-report/

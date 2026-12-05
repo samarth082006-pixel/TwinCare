@@ -6,10 +6,12 @@ import { useEffect, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/charts";
 import { DataView, DecisionCard } from "@/components/decision";
+import { DualReplay } from "@/components/simulator";
 import { Button, Card, ConfirmDialog, cx, Empty, ErrorState, Field, inputCls, Loading, Notice, PageHeader, Progress, StatusBadge, Table, Td, Tag } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { metric, STRATEGY_COLOR, STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi, useJobStream } from "@/lib/hooks";
+import { useToast } from "@/lib/toast";
 import { useTwin } from "@/lib/twin-context";
 import type { ArenaRun, EventRec, Scenario } from "@/lib/types";
 
@@ -36,6 +38,7 @@ function stageIndex(run: ArenaRun | null): number {
 export default function Arena() {
   const router = useRouter();
   const { reloadOverview } = useTwin();
+  const { toast } = useToast();
   const runs = useApi<ArenaRun[]>("/api/arena/runs", 5000);
   const scenarios = useApi<Scenario[]>("/api/scenarios");
   const [pickedRunId, setRunId] = useState<string | null>(null);
@@ -101,6 +104,7 @@ export default function Arena() {
     setPending("approve");
     try {
       await api.post(`/api/arena/runs/${run.id}/execute`);
+      toast({ title: "Defence plan approved", body: "Re-running the same disruption and seed with the plan applied." });
       runRes.reload();
     } catch (e) {
       setError(errorText(e));
@@ -254,6 +258,12 @@ export default function Arena() {
                   </ChartFrame>
                 )}
               </div>
+            </Card>
+          )}
+
+          {run.attack_simulation_id && run.defended_simulation_id && (
+            <Card title="Replay: attack and defence side by side" subtitle="Both runs share the scenario and seed and play on one clock, so any difference you see comes from the Defence plan.">
+              <DualReplay left={{ simId: run.attack_simulation_id, title: "Attack (baseline)" }} right={{ simId: run.defended_simulation_id, title: `Defended (${STRATEGY_LABEL[plan?.strategy || ""] || "plan"})` }} />
             </Card>
           )}
 

@@ -10,7 +10,8 @@ import { Button, Card, cx, ErrorState, Loading, PageHeader, Segmented, StatusBad
 import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useTwin } from "@/lib/twin-context";
-import type { NetworkView } from "@/lib/types";
+import { api } from "@/lib/api";
+import type { Experiment, NetworkView, Simulation } from "@/lib/types";
 
 const AGENT_NAMES: Record<string, string> = {
   population: "Population", hospital: "Hospital", supply: "Supply Chain", mobility: "Mobility",
@@ -38,6 +39,8 @@ export default function Dashboard() {
   const { overview: ov, overviewError, health, healthError, reloadOverview } = useTwin();
   const [demandView, setDemandView] = useState<"timeline" | "zones">("timeline");
   const simId = ov?.view.simulation_id;
+  const sims = useApi<Simulation[]>("/api/simulations?limit=8", 8000);
+  const exps = useApi<Experiment[]>("/api/experiments?limit=6", 8000);
   const map = useApi<NetworkView>(ov ? (simId ? `/api/network?simulation_id=${simId}&hour=${ov.view.hour}` : "/api/network?view=initial") : null);
 
   if (overviewError && !ov) return <><PageHeader title="Overview" /><ErrorState message={overviewError} onRetry={reloadOverview} /></>;
@@ -214,6 +217,51 @@ export default function Dashboard() {
               );
             })}
           </ul>
+        </Card>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Card title="Scenarios and runs" subtitle="Crisis scenarios in the laboratory and their latest runs"
+          actions={<Link href="/scenarios" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Laboratory <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
+          {!sims.data ? <div className="h-40 animate-pulse rounded-lg bg-surface-2" /> : sims.data.length === 0 ? (
+            <p className="text-[13px] text-ink-3">No runs yet. <Link href="/scenarios?new=1" className="text-accent hover:underline">Create a scenario</Link> to start.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-line">
+              {sims.data.slice(0, 6).map((s) => (
+                <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 text-[13px] first:pt-0 last:pb-0">
+                  <span className="min-w-0">
+                    <Link href={`/digital-twin`} onClick={() => api.post(`/api/simulations/${s.id}/activate`).then(reloadOverview, () => {})} className="block truncate text-ink hover:text-accent">{s.scenario_name}</Link>
+                    <span className="block text-[12px] text-ink-3">{STRATEGY_LABEL[s.strategy] || s.strategy} · seed {s.random_seed} · {when(s.completed_at || s.started_at)}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-3">
+                    {s.metrics && <span className="num text-[12px] text-ink-3">{s.metrics.unmet_demand} unmet</span>}
+                    <StatusBadge status={s.status} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Recent experiments" subtitle="Paired-seed strategy comparisons"
+          actions={<Link href="/experiments" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Experiment Studio <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
+          {!exps.data ? <div className="h-40 animate-pulse rounded-lg bg-surface-2" /> : exps.data.length === 0 ? (
+            <p className="text-[13px] text-ink-3">No experiments yet. Compare strategies across paired seeds in <Link href="/experiments" className="text-accent hover:underline">Experiment Studio</Link>.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-line">
+              {exps.data.slice(0, 6).map((e) => (
+                <li key={e.id} className="flex items-center justify-between gap-3 py-2.5 text-[13px] first:pt-0 last:pb-0">
+                  <span className="min-w-0">
+                    <Link href={`/experiments/${e.id}`} className="block truncate text-ink hover:text-accent">{e.name}</Link>
+                    <span className="block text-[12px] text-ink-3">{e.scenario_name} · {e.selected_strategies.map((x) => STRATEGY_LABEL[x] || x).join(" vs ")} · {e.trial_count} trials</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-3">
+                    {e.status === "running" && e.progress && <span className="num text-[12px] text-ink-3">{e.progress.done}/{e.progress.total}</span>}
+                    <StatusBadge status={e.status} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       </div>
 

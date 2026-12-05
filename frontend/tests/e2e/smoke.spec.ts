@@ -1,0 +1,19 @@
+import { expect, test } from "@playwright/test";
+for (const path of ["/dashboard", "/digital-twin", "/scenarios", "/agents", "/adversarial-arena", "/optimisation", "/experiments", "/reports"]) {
+  test(`no console errors on ${path}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    await page.goto(path);
+    await page.waitForTimeout(3500);
+    expect(errors).toEqual([]);
+  });
+}
+test("mobile navigation drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("dialog", { name: "Navigation" }).getByRole("link", { name: "Digital Twin" }).click();
+  await expect(page.getByRole("heading", { name: "Digital Twin" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Navigation" })).toHaveCount(0);
+});

@@ -19,5 +19,19 @@ services:
       # Allows the Vercel production and preview URLs of the twincare project.
       - key: TWINCARE_CORS_ORIGIN_REGEX
         value: https://twincare[a-z0-9-]*\.vercel\.app
+      - key: TWINCARE_LOG_FORMAT
+        value: json
+      # Optional: a PostgreSQL URL (Render Postgres, Neon, Supabase...) so data survives restarts.
+      - key: DATABASE_URL
+        sync: false
+      # Optional LLM narration. Leave empty for deterministic-only agents.
+      - key: TWINCARE_LLM_PROVIDER
+        value: auto
+      - key: TWINCARE_LLM_BASE_URL
+        sync: false
+      - key: TWINCARE_LLM_MODEL
+        sync: false
+      - key: TWINCARE_LLM_API_KEY
+        sync: false
       - key: ANTHROPIC_API_KEY
         sync: false

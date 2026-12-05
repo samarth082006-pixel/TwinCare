@@ -72,6 +72,17 @@ export function useNewClock() {
 
 type Loaded = { pb: Playback; base: NetworkView };
 
+// Completed runs never change, so one request per run serves every pane that shows it.
+const cache = new Map<string, Promise<[Playback, NetworkView]>>();
+function load(simId: string, fresh: boolean) {
+  if (fresh || !cache.has(simId)) {
+    const p = Promise.all([api.get<Playback>(`/api/simulations/${simId}/playback`), api.get<NetworkView>("/api/network?view=initial")]);
+    p.catch(() => cache.delete(simId));
+    cache.set(simId, p);
+  }
+  return cache.get(simId)!;
+}
+
 /** Fetch a run's playback data plus the base network it ran on. */
 export function usePlaybackData(simId: string | null) {
   const [state, setState] = useState<{ id: string | null; data: Loaded | null; error: string | null }>({ id: null, data: null, error: null });
@@ -79,7 +90,7 @@ export function usePlaybackData(simId: string | null) {
   useEffect(() => {
     if (!simId) return;
     let live = true;
-    Promise.all([api.get<Playback>(`/api/simulations/${simId}/playback`), api.get<NetworkView>("/api/network?view=initial")])
+    load(simId, nonce > 0)
       .then(([pb, base]) => { if (live) setState({ id: simId, data: { pb, base }, error: null }); })
       .catch((e) => { if (live) setState({ id: simId, data: null, error: errorText(e) }); });
     return () => { live = false; };

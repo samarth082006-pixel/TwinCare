@@ -5,12 +5,12 @@
    Clock, so they stay in step with each other and with any other map on the page. */
 
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
-import { memo, useMemo, useRef } from "react";
-import type { Projection, Selection } from "@/components/network-graph";
+import { memo, useCallback as useCb, useMemo, useRef } from "react";
+import { DEFAULT_FILTERS, NetworkGraph, type Projection, type Selection } from "@/components/network-graph";
 import { Segmented, StatusBadge } from "@/components/ui";
 import { clock as fmtClock, FeedEvent, Leg, Playback, VEHICLE_LABEL, Vehicle, VehicleState, vehiclesAt } from "@/lib/playback";
 import type { NetworkView } from "@/lib/types";
-import { Clock, SPEEDS, useClock } from "@/lib/use-playback";
+import { Clock, SPEEDS, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
 
 export const VEHICLE_INK: Record<VehicleState, string> = {
   available: "var(--ink-3)", dispatched: "var(--warn)", on_scene: "var(--serious)", transporting: "var(--accent)", returning: "var(--ink-2)",
@@ -264,5 +264,49 @@ export function EventFeed({ clock, feed, onPick }: { clock: Clock; feed: FeedEve
         );
       })}
     </ol>
+  );
+}
+
+/* ------------------------------------------------------------------ side-by-side replay */
+
+
+function ReplayPane({ clock, simId, title }: { clock: Clock; simId: string; title: string }) {
+  const d = usePlaybackData(simId);
+  const { view, legsBy } = usePlaybackView(clock, d.data);
+  const overlay = useCb((P: Projection, k: number) => (view ? <VehicleLayer clock={clock} legsBy={legsBy} view={view} P={P} k={k} selection={null} /> : null), [clock, legsBy, view]);
+  if (d.error) return <p className="text-[13px] text-crit">{d.error}</p>;
+  if (!view) return <div className="h-[440px] animate-pulse rounded-xl border border-line bg-[var(--map-bg)]" />;
+  const unmet = Object.values(d.data!.pb.frames[Math.min(d.data!.pb.frames.length - 1, view.hour)].zones).reduce((a, z) => a + z.unmet, 0);
+  return (
+    <div className="min-w-0">
+      <NetworkGraph view={view} filters={DEFAULT_FILTERS} height={440} overlay={overlay} liveVehicles zoomable={false}
+        hud={<ClockFace clock={clock} view={view} label={title} />} />
+      <p className="mt-2 text-[12px] text-ink-3">
+        Hour {view.hour}: <span className="num text-ink-2">{view.summary.overloaded_hospitals.length}</span> overloaded ·{" "}
+        <span className="num text-ink-2">{view.summary.short_hospitals.length}</span> short of supplies ·{" "}
+        <span className="num text-ink-2">{view.summary.active_ambulances}/{view.summary.ambulances}</span> ambulances busy ·{" "}
+        <span className="num text-ink-2">{unmet}</span> unmet this hour
+      </p>
+    </div>
+  );
+}
+
+/** Two recorded runs of the same scenario and seed, replayed on one clock. */
+export function DualReplay({ left, right }: { left: { simId: string; title: string }; right: { simId: string; title: string } }) {
+  const clock = useNewClock();
+  const data = usePlaybackData(left.simId);
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <ReplayPane clock={clock} simId={left.simId} title={left.title} />
+        <ReplayPane clock={clock} simId={right.simId} title={right.title} />
+      </div>
+      {data.data && (
+        <div className="rounded-xl border border-line px-5 py-4">
+          <div className="mb-3"><Transport clock={clock} /></div>
+          <Timeline clock={clock} pb={data.data.pb} />
+        </div>
+      )}
+    </div>
   );
 }

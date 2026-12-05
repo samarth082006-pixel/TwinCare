@@ -47,15 +47,20 @@ Open http://localhost:3000.
 Tests (from the repository root, with the backend virtualenv):
 
 ```bash
-backend/.venv/Scripts/python -m pytest tests -q
+backend/.venv/Scripts/python -m pytest tests -q      # backend unit, API and end-to-end tests
+cd frontend && npm test                             # frontend unit and component tests (Vitest)
+cd frontend && npm run test:e2e                     # browser journey (Playwright, uses installed Chrome;
+                                                    # needs the backend on :8000 and frontend on :3000)
 ```
+
+The PostgreSQL repository test runs against a real embedded server when the `pgserver` package is installed (`pip install pgserver`); otherwise it is skipped.
 
 ## The research workflow
 
 1. **Scenario Laboratory**: start from a template (Heatwave, Compound Emergency, Operation Blackout and others) or build a compound scenario. Validate it, save it and launch it. Progress streams live over server-sent events.
-2. **Digital Twin**: scrub through the simulated hours. Select any hospital, zone, depot or ambulance group to see its state, the events that changed it, and the failure-propagation links it took part in.
+2. **Digital Twin**: a replay simulator for any recorded run. Press play (or space) and the operations clock runs: hospital rings, zone pressure, depot capacity and closed links change on the hour exactly as the engine recorded them, while every ambulance moves along its logged dispatch, transport and return legs (positions between a leg's logged start and end are interpolated). A timeline shows network status, disruption windows and unmet demand; a live feed lists events as they happen. Zoom, pan, search for any entity, and select a hospital, zone, depot or individual ambulance to see its state, destination and history.
 3. **Agent Command Centre**: the Population, Hospital, Supply Chain and Mobility agents run in parallel, followed by Red Team, Defence and the Scientific Evaluator (a LangGraph state graph). Each agent produces a structured decision record. Defence plans are bound-checked; any out-of-bounds item is rejected, never clipped.
-4. **Adversarial Arena**: the Red Team searches bounded candidate attacks and keeps the most damaging one. You approve the Defence plan before it runs on the same seed, then compare the attack and defended runs.
+4. **Adversarial Arena**: the Red Team searches bounded candidate attacks and keeps the most damaging one. You approve the Defence plan before it runs on the same seed, then compare the attack and defended runs, including a side-by-side replay of both maps on one clock.
 5. **Optimisation**: compares three ways of allocating demand: an independent greedy baseline, a coordinated LP (OR-Tools GLOP) and an equity-aware LP. An independent validator checks every solution, and infeasibility is reported when full coverage is required.
 6. **Experiment Studio**: runs paired-seed trials, optionally with ablation conditions. Results include mean, median, SD, 95% t-intervals and Wilcoxon signed-rank tests against the baseline.
 7. **Resilience Reports**: 15-section reports built only from stored records. They can be printed or saved as PDF, exported as CSV or JSON, and they persist across refreshes.
@@ -64,4 +69,8 @@ See [docs/methodology.md](docs/methodology.md) for the model, [docs/api.md](docs
 
 ## Configuration and secrets
 
-All configuration comes from environment variables; see `backend/.env.example` and `frontend/.env.example`. The only secret is the optional `ANTHROPIC_API_KEY`. It belongs on the backend host only. It is never sent to or read by the frontend, and `.env` files are git-ignored. Without the key, every agent runs deterministically and the platform is fully functional.
+All configuration comes from environment variables; see `backend/.env.example` and `frontend/.env.example`. Secrets (`DATABASE_URL`, `TWINCARE_LLM_API_KEY`, `ANTHROPIC_API_KEY`, all optional) belong on the backend host only. They are never sent to or read by the frontend, and `.env` files are git-ignored.
+
+**Storage.** SQLite locally; set `DATABASE_URL` to a PostgreSQL connection string in production so data does not depend on the host's ephemeral disk.
+
+**LLM narration.** Optional and supplementary. `TWINCARE_LLM_PROVIDER=openai_compatible` with `TWINCARE_LLM_BASE_URL` and `TWINCARE_LLM_MODEL` uses any open-source model served behind an OpenAI-compatible endpoint (for example Ollama at `http://localhost:11434/v1` with `llama3.1:8b`, or vLLM); `anthropic` uses Claude. Only the four whitelisted decision-record fields are sent, the model has no tools, and its text is stored separately from all numbers and actions. Without a provider, every agent runs deterministically and the platform is fully functional.

@@ -7,7 +7,7 @@ Base path `/api`. Interactive OpenAPI docs are served at `/docs` on the backend.
 | Health | `GET /health` |
 | Network | `GET /network?view=current\|initial&simulation_id=&hour=` · `GET /network/hospitals\|zones\|ambulances\|depots` · `POST /network/reset` · `GET /overview` |
 | Scenarios | `GET /scenarios/templates` · `GET/POST /scenarios` · `GET/PUT/DELETE /scenarios/{id}` · `POST /scenarios/{id}/validate` |
-| Simulations | `POST /simulations/run` (202) · `GET /simulations` · `GET /simulations/{id}` · `/state` · `/series` · `/events?offset&limit&types&entity&system_only` · `/propagation` · `/stream` (SSE) · `POST /simulations/{id}/reset` · `POST /simulations/{id}/activate` |
+| Simulations | `POST /simulations/run` (202) · `GET /simulations` · `GET /simulations/{id}` · `/state` · `/series` · `/playback` (every hourly frame, ambulance legs, event feed; gzip) · `/events?offset&limit&types&entity&system_only` · `/propagation` · `/stream` (SSE) · `POST /simulations/{id}/reset` · `POST /simulations/{id}/activate` |
 | Jobs | `GET /jobs/{id}` · `GET /jobs/{id}/stream` (SSE) |
 | Agents | `GET /agents` · `GET /agents/activity?simulation_id=` · `POST /agents/analyse` · `GET /agents/decisions/{id}` |
 | Arena | `POST /arena/red-team` (202, job) · `POST /arena/runs` (202) · `GET /arena/runs` · `GET /arena/runs/{id}` · `POST /arena/runs/{id}/execute` (202, requires `awaiting_approval`) |

@@ -4,11 +4,13 @@ import { Bot, Play } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { AgentGraph } from "@/components/agent-graph";
 import { AGENT_LABEL, DecisionCard } from "@/components/decision";
 import { Button, Card, Empty, ErrorState, inputCls, Loading, Notice, PageHeader, Segmented, StatusBadge, Tag } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { useToast } from "@/lib/toast";
 import { useTwin } from "@/lib/twin-context";
 import type { AgentInfo, Decision, Simulation } from "@/lib/types";
 
@@ -16,6 +18,7 @@ type Analysis = { simulation_id: string; orchestrator: string; trace: { agent: s
 
 export default function Agents() {
   const { reloadOverview } = useTwin();
+  const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const agents = useApi<AgentInfo[]>("/api/agents", busy ? 700 : 5000);
   const sims = useApi<Simulation[]>("/api/simulations?limit=40");
@@ -37,10 +40,12 @@ export default function Agents() {
     try {
       const r = await api.post<Analysis>("/api/agents/analyse", { simulation_id: simId, use_llm: true });
       setAnalysis(r);
+      toast({ title: "Agent analysis complete", body: `${r.decisions.length} decision records stored (${r.orchestrator}).` });
       activity.reload();
       reloadOverview();
     } catch (e) {
       setError(errorText(e));
+      toast({ tone: "error", title: "Agent analysis failed", body: errorText(e) });
     } finally {
       setBusy(false);
       agents.reload();
@@ -77,19 +82,28 @@ export default function Agents() {
                     </div>
                     <p className="mt-0.5 text-[12px] text-ink-3">{a.role}</p>
                     <p className="mt-0.5 text-[12px] text-ink-3">Reads: {a.reads.join(", ")}</p>
+                    <p className="mt-0.5 text-[12px] text-ink-3">Current task: {a.state === "analysing" ? "analysing the recorded state" : a.state === "waiting" ? "queued" : a.state === "completed" ? "finished; record stored" : a.state === "failed" ? "failed; see the record" : "idle"} · history: {(activity.data || []).filter((d) => d.agent_id === a.id).length} records</p>
                   </li>
                 ))}
               </ul>
             )}
           </Card>
-          <Card title="Orchestration" subtitle="LangGraph state graph">
-            <ol className="space-y-1.5 text-[13px] text-ink-2">
-              <li><span className="num mr-2 text-ink-3">1</span>Population, Hospital, Supply Chain and Mobility run in parallel on the recorded state.</li>
-              <li><span className="num mr-2 text-ink-3">2</span>Red Team searches the same state for structural weaknesses.</li>
-              <li><span className="num mr-2 text-ink-3">3</span>Defence merges proposals into one plan; every item is bound-checked and rejected (never clipped) if out of bounds.</li>
-              <li><span className="num mr-2 text-ink-3">4</span>Scientific Evaluator checks data integrity and that claims match the metrics.</li>
-            </ol>
-            <p className="mt-3 text-[12px] text-ink-3">Narrative layer: {agents.data?.[0]?.llm ? "an LLM may summarise the decision records in words. It never produces numbers or actions." : "disabled (no API key configured). Agents are deterministic and fully functional without it."}</p>
+
+          <Card title="Activity feed" subtitle="Every decision record for this simulation, newest first">
+            {!activity.data?.length ? <p className="text-[13px] text-ink-3">No activity yet.</p> : (
+              <ol className="max-h-[420px] space-y-2 overflow-y-auto text-[12px]">
+                {[...activity.data].sort((x, y) => (x.timestamp < y.timestamp ? 1 : -1)).slice(0, 60).map((d) => (
+                  <li key={d.id} className="border-l-2 border-line pl-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-ink-2">{(AGENT_LABEL[d.agent_id] || d.agent_id).replace(" Agent", "")}</span>
+                      <span className="num text-ink-3">{new Date(d.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+                    </div>
+                    <p className="mt-0.5 line-clamp-2 text-ink-3">{d.explanation}</p>
+                    <span className="mt-0.5 inline-block text-ink-3">{d.execution_status.replace("_", " ")}{d.confidence != null ? ` · confidence ${Math.round(d.confidence * 100)}%` : ""} · {d.reasoning_source}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
           </Card>
         </div>
 
@@ -112,6 +126,13 @@ export default function Agents() {
             {sim?.metrics && (
               <p className="mt-3 text-[12px] text-ink-3">Input state: {sim.metrics.unmet_demand} unmet demand units, {sim.metrics.overload_hours} overload facility-hours, {sim.metrics.shortage_hours} shortage facility-hours ({sim.duration} h, seed {sim.random_seed}).</p>
             )}
+          </Card>
+
+          <Card title="Orchestration" subtitle={`LangGraph state graph${analysis?.orchestrator === "sequential" ? " (sequential fallback)" : ""}. Specialists run in parallel on the recorded state; Red Team probes it; Defence merges and bound-checks; the Evaluator checks the claims. Select an agent to filter its records.`}>
+            {agents.data ? (
+              <AgentGraph agents={agents.data} decisions={decisions} selected={filter} busy={busy} onPick={(id) => setFilter((f) => (f === id ? "all" : id))} />
+            ) : <div className="h-[460px] animate-pulse rounded-xl bg-surface-2" />}
+            <p className="mt-3 text-[12px] text-ink-3">Narrative layer: {agents.data?.[0]?.llm ? "an LLM may summarise the decision records in words. It never produces numbers or actions." : "off (no provider configured). The agents are deterministic and fully functional without it."}</p>
           </Card>
 
           {llm?.text && (

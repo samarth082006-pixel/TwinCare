@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity, Bell, BookOpen, Bot, ChevronsLeft, ChevronsRight, FileText, FlaskConical, Info, LayoutDashboard, Network,
+  Activity, Bell, BookOpen, Bot, ChevronsLeft, ChevronsRight, FileText, FlaskConical, Info, LayoutDashboard, Menu, Network,
   Settings, SlidersHorizontal, Swords, UserRound,
 } from "lucide-react";
 import Link from "next/link";
@@ -61,12 +61,14 @@ function NavLink({ href, label, icon: Icon, collapsed, active }: { href: string;
   );
 }
 
-function Sidebar() {
+function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsedPref, setCollapsed] = useState(false);
+  const collapsed = !mobile && collapsedPref;
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   return (
-    <nav aria-label="Primary" className={cx("no-print sticky top-0 flex h-screen shrink-0 flex-col border-r border-line bg-[var(--map-bg)] transition-[width] duration-200", collapsed ? "w-[64px]" : "w-[244px]")}>
+    <nav aria-label="Primary" onClick={(e) => { if (onNavigate && (e.target as HTMLElement).closest("a")) onNavigate(); }}
+      className={cx("no-print top-0 h-screen shrink-0 flex-col border-r border-line bg-[var(--map-bg)] transition-[width] duration-200", mobile ? "flex" : "sticky hidden lg:flex", collapsed ? "w-[64px]" : "w-[244px]")}>
       <div className={cx("flex h-14 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
         <Mark />
         {!collapsed && (
@@ -89,7 +91,7 @@ function Sidebar() {
       </div>
       <button
         onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
-        className={cx("flex h-11 items-center gap-2 border-t border-line px-5 text-[13px] text-ink-3 transition-colors hover:text-ink", collapsed && "justify-center px-0")}
+        className={cx("flex h-11 items-center gap-2 border-t border-line px-5 text-[13px] text-ink-3 transition-colors hover:text-ink", collapsed && "justify-center px-0", mobile && "hidden")}
       >
         {collapsed ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" /> Collapse</>}
       </button>
@@ -150,20 +152,21 @@ function Notifications() {
   );
 }
 
-function TopBar() {
+function TopBar({ onMenu }: { onMenu: () => void }) {
   const { overview, health, healthError } = useTwin();
   const active = overview?.active_simulation;
   const running = overview?.running_simulations || [];
   const backend = healthError ? "offline" : health ? health.status : "connecting";
   return (
-    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-[color-mix(in_oklab,var(--bg)_94%,transparent)] px-8 backdrop-blur">
-      <div className="flex min-w-0 items-center gap-2 text-[13px]">
+    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-[color-mix(in_oklab,var(--bg)_94%,transparent)] px-4 backdrop-blur lg:px-8">
+      <button onClick={onMenu} aria-label="Open navigation" className="-ml-1 flex size-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink lg:hidden"><Menu className="size-5" /></button>
+      <div className="hidden min-w-0 items-center gap-2 text-[13px] xl:flex">
         <span className="whitespace-nowrap text-ink-3">Workspace</span>
         <span className="truncate font-medium text-ink">Synthetic regional network</span>
       </div>
-      <div className="h-5 w-px bg-line" />
+      <div className="hidden h-5 w-px bg-line xl:block" />
       <div className="flex min-w-0 items-center gap-2 text-[13px]">
-        <span className="whitespace-nowrap text-ink-3">Twin showing</span>
+        <span className="hidden whitespace-nowrap text-ink-3 sm:inline">Twin showing</span>
         {active ? (
           <Link href="/digital-twin" className="truncate font-medium text-ink hover:text-accent">
             {active.scenario_name} <span className="text-ink-3">· {STRATEGY_LABEL[active.strategy] || active.strategy}</span>
@@ -190,16 +193,33 @@ function TopBar() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
   return (
     <div className="flex min-h-screen">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2">Skip to content</a>
       <Sidebar />
+      <AnimatePresence>
+        {menu && (
+          <motion.div className="fixed inset-0 z-50 flex lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} role="dialog" aria-modal="true" aria-label="Navigation">
+            <motion.div initial={{ x: -24 }} animate={{ x: 0 }} exit={{ x: -24 }} transition={{ duration: 0.18 }}>
+              <Sidebar mobile onNavigate={() => setMenu(false)} />
+            </motion.div>
+            <button className="flex-1 bg-black/50" aria-label="Close navigation" onClick={() => setMenu(false)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar />
-        <motion.main id="main" key={pathname} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="print-full mx-auto w-full max-w-[1520px] flex-1 px-8 pt-8 pb-10">
+        <TopBar onMenu={() => setMenu(true)} />
+        <motion.main id="main" key={pathname} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="print-full mx-auto w-full max-w-[1520px] flex-1 px-4 pt-6 pb-10 lg:px-8 lg:pt-8">
           {children}
         </motion.main>
-        <footer className="no-print border-t border-line px-8 py-3 text-[12px] text-ink-3">
+        <footer className="no-print border-t border-line px-4 py-3 lg:px-8 text-[12px] text-ink-3">
           Research prototype. All entities and data are synthetic. Not a clinical or operational decision system.
         </footer>
       </div>

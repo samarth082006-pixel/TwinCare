@@ -18,9 +18,13 @@ The blueprint targets Render's **free** instance. Environment variables:
 | `TWINCARE_CORS_ORIGINS` | `http://localhost:3000` (add a custom domain here if you use one) |
 | `TWINCARE_CORS_ORIGIN_REGEX` | `https://twincare[a-z0-9-]*\.vercel\.app` (preset; covers the Vercel production and preview URLs) |
 | `TWINCARE_DB_PATH` | `./data/twincare.db` |
-| `ANTHROPIC_API_KEY` | optional; enables the narrative layer only. Render prompts for it, and it can be left empty |
+| `DATABASE_URL` | optional PostgreSQL URL; when set, all data is stored there instead of the SQLite file |
+| `TWINCARE_LOG_FORMAT` | `json` (one structured line per request) |
+| `TWINCARE_LLM_PROVIDER` | `auto`; or `openai_compatible`, `anthropic`, `none` |
+| `TWINCARE_LLM_BASE_URL`, `TWINCARE_LLM_MODEL`, `TWINCARE_LLM_API_KEY` | optional open-source model endpoint (OpenAI-compatible), e.g. a hosted vLLM or Ollama server |
+| `ANTHROPIC_API_KEY` | optional alternative provider. All LLM settings can be left empty: the narrative layer is supplementary |
 
-Free instances have no persistent disk, so stored scenarios, simulations, experiments and reports reset whenever the service restarts or redeploys. The instance also sleeps after about 15 idle minutes, and the first request afterwards takes around a minute. For persistent data, switch to a paid instance, add a disk mounted at `/var/data`, and set `TWINCARE_DB_PATH=/var/data/twincare.db`.
+Free instances have no persistent disk. Without `DATABASE_URL`, stored scenarios, simulations, experiments and reports live in a SQLite file that resets whenever the service restarts or redeploys. For persistent production data, create a PostgreSQL database (Render Postgres, Neon, Supabase or any other) and set `DATABASE_URL` to its connection string; the same document schema is created on first start, and a dropped idle connection is re-established automatically. (Alternatively, a paid instance with a disk at `/var/data` and `TWINCARE_DB_PATH=/var/data/twincare.db` also works.) The free instance also sleeps after about 15 idle minutes, and the first request afterwards takes around a minute.
 
 Background jobs (simulations, experiments, Red Team search) run in a thread pool inside the web process. Run a single instance; jobs interrupted by a restart are marked failed on startup.
 
