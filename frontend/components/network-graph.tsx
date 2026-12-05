@@ -1,210 +1,400 @@
 "use client";
 
-import { Background, Controls, Edge, Handle, Node, NodeProps, Position, ReactFlow } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
-import { AlertOctagon, AlertTriangle, Ambulance as AmbIcon, Building2, Package, Users } from "lucide-react";
-import { memo, useMemo } from "react";
+import { Delaunay } from "d3-delaunay";
+import { KeyboardEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Connection, NetworkView } from "@/lib/types";
 
-const SCALE = 46; // px per synthetic km
+/* A map of the synthetic region, not a node graph: zones are territory cells (Voronoi
+   around each zone centre), hospitals sit on the map with an occupancy ring, and only the
+   links that matter are drawn. Every value shown comes from the network view. */
 
 export type EntityKind = "hospital" | "zone" | "depot" | "ambulance";
 export type Selection = { kind: EntityKind; id: string } | null;
-export type Filters = { kinds: Record<EntityKind, boolean>; status: "all" | "problem"; capacity: "all" | "high"; disruptedOnly: boolean };
+export type LinkKind = "road" | "referral" | "supply";
+export type Shade = "pressure" | "vulnerability";
+export type Filters = {
+  kinds: Record<EntityKind, boolean>;
+  links: Record<LinkKind, boolean>;
+  shade: Shade;
+  status: "all" | "problem";
+  capacity: "all" | "high";
+  disruptedOnly: boolean;
+};
 
-const statusColor = (s: string) =>
-  s === "critical" || s === "offline" ? "var(--crit)" : s === "degraded" ? "var(--serious)" : s === "strained" ? "var(--warn)" : "var(--ok)";
+export const DEFAULT_FILTERS: Filters = {
+  kinds: { hospital: true, zone: true, depot: true, ambulance: true },
+  links: { road: true, referral: false, supply: false },
+  shade: "pressure",
+  status: "all",
+  capacity: "all",
+  disruptedOnly: false,
+};
 
-const hidden = { opacity: 0, width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0 };
+export const STATUS_INK: Record<string, string> = {
+  operational: "var(--ink-2)", strained: "var(--warn)", degraded: "var(--serious)", critical: "var(--crit)", offline: "var(--crit)",
+};
 
-type HData = { name: string; type: string; occ: number; status: string; beds: number; eff: number; dim: boolean; selected: boolean; shortage: boolean };
-const HospitalNode = memo(function HospitalNode({ data }: NodeProps<Node<HData>>) {
-  const pct = Math.min(1, data.occ);
-  const problem = data.status !== "operational";
-  return (
-    <div
-      className="rounded-md border bg-surface-2 px-2 py-1.5 text-left transition-opacity"
-      style={{ width: 132, borderColor: data.selected ? "var(--accent)" : problem ? statusColor(data.status) : "var(--line-strong)", opacity: data.dim ? 0.25 : 1, borderWidth: data.selected ? 2 : 1 }}
-    >
-      <Handle type="target" position={Position.Top} style={hidden} />
-      <Handle type="source" position={Position.Bottom} style={hidden} />
-      <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink">
-        <Building2 className="size-3 shrink-0 text-ink-3" aria-hidden />
-        <span className="truncate">{data.name}</span>
-      </div>
-      <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-3">
-        <div className="h-full rounded-full" style={{ width: `${pct * 100}%`, background: statusColor(data.status) }} />
-      </div>
-      <div className="mt-1 flex items-center justify-between text-[10px] text-ink-3">
-        <span className="num">{Math.round(data.occ * 100)}% · {data.eff}{data.eff !== data.beds ? `/${data.beds}` : ""} beds</span>
-        {problem && (data.status === "critical" || data.status === "offline" ? <AlertOctagon className="size-3 text-crit" aria-label={data.status} /> : <AlertTriangle className="size-3" style={{ color: statusColor(data.status) }} aria-label={data.status} />)}
-      </div>
-    </div>
-  );
-});
+export const shortName = (n: string) => n.replace(/ (General|Medical Centre|Community Hospital|District Hospital|Clinic|Regional|Health Centre|Hospital)$/, "");
 
-type ZData = { name: string; pop: number; vul: number; unmet: number; mult: number; dim: boolean; selected: boolean };
-const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZData>>) {
-  const size = 22 + Math.round((data.pop / 95000) * 16);
-  return (
-    <div className="flex flex-col items-center transition-opacity" style={{ opacity: data.dim ? 0.25 : 1 }}>
-      <Handle type="target" position={Position.Top} style={hidden} />
-      <Handle type="source" position={Position.Bottom} style={hidden} />
-      <div
-        className="flex items-center justify-center rounded-full border text-[10px]"
-        style={{
-          width: size, height: size,
-          background: `color-mix(in oklab, var(--accent-2) ${Math.round(10 + data.vul * 45)}%, var(--surface))`,
-          borderColor: data.selected ? "var(--accent)" : data.unmet > 0 ? "var(--crit)" : "var(--line-strong)",
-          borderWidth: data.selected || data.unmet > 0 ? 2 : 1,
-        }}
-      >
-        <Users className="size-3 text-ink" aria-hidden />
-      </div>
-      <div className="mt-0.5 text-[10px] whitespace-nowrap text-ink-2">
-        {data.name}
-        {data.mult > 1.01 && <span className="num ml-1 text-warn">×{data.mult.toFixed(1)}</span>}
-      </div>
-    </div>
-  );
-});
-
-type DData = { name: string; status: string; factor: number; dim: boolean; selected: boolean };
-const DepotNode = memo(function DepotNode({ data }: NodeProps<Node<DData>>) {
-  const bad = data.status !== "operational";
-  return (
-    <div
-      className="flex items-center gap-1.5 rounded border bg-surface-2 px-2 py-1 text-[11px] transition-opacity"
-      style={{ borderColor: data.selected ? "var(--accent)" : bad ? "var(--serious)" : "var(--accent-2)", opacity: data.dim ? 0.25 : 1, borderWidth: data.selected ? 2 : 1 }}
-    >
-      <Handle type="target" position={Position.Top} style={hidden} />
-      <Handle type="source" position={Position.Bottom} style={hidden} />
-      <Package className="size-3.5 text-accent-2" aria-hidden />
-      <span className="text-ink">{data.name.replace(" Medical Supply Depot", " depot")}</span>
-      {bad && <span className="num text-serious">{Math.round(data.factor * 100)}%</span>}
-    </div>
-  );
-});
-
-type AData = { count: number; busy: number; dim: boolean; selected: boolean };
-const AmbNode = memo(function AmbNode({ data }: NodeProps<Node<AData>>) {
-  return (
-    <div
-      className="flex items-center gap-0.5 rounded-full border bg-surface px-1.5 py-0.5 text-[10px] transition-opacity"
-      style={{ borderColor: data.selected ? "var(--accent)" : "var(--line-strong)", opacity: data.dim ? 0.25 : 1 }}
-      title={`${data.count} ambulance(s), ${data.busy} busy`}
-    >
-      <Handle type="target" position={Position.Top} style={hidden} />
-      <AmbIcon className="size-3 text-ink-2" aria-hidden />
-      <span className="num text-ink-2">{data.count}{data.busy > 0 && <span className="text-accent">·{data.busy}</span>}</span>
-    </div>
-  );
-});
-
-const nodeTypes = { hospital: HospitalNode, zone: ZoneNode, depot: DepotNode, ambulance: AmbNode };
-
-function edgeStyle(c: Connection) {
-  if (c.status === "closed") return { stroke: "var(--crit)", strokeWidth: 2, strokeDasharray: "4 3" };
-  if (c.status === "slowed") return { stroke: "var(--warn)", strokeWidth: 2, strokeDasharray: "6 3" };
-  if (c.kind === "supply") return { stroke: "var(--accent-2)", strokeWidth: 1, strokeDasharray: "2 3", opacity: 0.7 };
-  if (c.kind === "referral") return { stroke: "var(--ink-3)", strokeWidth: 1, strokeDasharray: "5 4", opacity: 0.6 };
-  return { stroke: "var(--line-strong)", strokeWidth: 1 };
+/** Occupancy ring: the product's signature mark. */
+export function arcPath(cx: number, cy: number, r: number, frac: number) {
+  const f = Math.max(0, Math.min(0.9999, frac));
+  const a0 = -Math.PI / 2;
+  const a1 = a0 + f * 2 * Math.PI;
+  const [x0, y0] = [cx + r * Math.cos(a0), cy + r * Math.sin(a0)];
+  const [x1, y1] = [cx + r * Math.cos(a1), cy + r * Math.sin(a1)];
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${f > 0.5 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
 }
 
-export function NetworkGraph({ view, selection, onSelect, filters, height = 620 }: {
-  view: NetworkView; selection: Selection; onSelect: (s: Selection) => void; filters: Filters; height?: number;
+export function OccupancyRing({ value, size = 28, stroke = 3, color = "var(--ink-2)", children }: { value: number; size?: number; stroke?: number; color?: string; children?: React.ReactNode }) {
+  const r = size / 2 - stroke / 2;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="shrink-0">
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-3)" strokeWidth={stroke} />
+      {value > 0 && <path d={arcPath(size / 2, size / 2, r, value)} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" />}
+      {children}
+    </svg>
+  );
+}
+
+function useSize<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setSize({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, size] as const;
+}
+
+type Part = { t: string; color?: string; mono?: boolean; weight?: number };
+type LabelLine = { parts: Part[]; size: number };
+type Box = { x: number; y: number; w: number; h: number };
+type Label = { key: string; lines: LabelLine[]; box: Box; anchor: "start" | "end"; sel: NonNullable<Selection>; amb?: { id: string; lineIndex: number } };
+
+const lineWidth = (l: LabelLine) => l.parts.reduce((s, p) => s + p.t.length * l.size * (p.mono ? 0.6 : 0.56), 0);
+const LINE_GAP = 3;
+const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+function linkStyle(c: Connection, selected: boolean) {
+  if (c.status === "closed") return { stroke: "var(--crit)", strokeWidth: 2.5, strokeDasharray: "6 4", opacity: 1 };
+  if (c.status === "slowed") return { stroke: "var(--warn)", strokeWidth: 2.5, strokeDasharray: "8 4", opacity: 1 };
+  if (selected) return { stroke: "var(--accent)", strokeWidth: 1.5, strokeDasharray: c.kind === "road" ? undefined : c.kind === "referral" ? "5 4" : "2 3", opacity: 0.9 };
+  if (c.kind === "supply") return { stroke: "var(--accent-2)", strokeWidth: 1.25, strokeDasharray: "2 3", opacity: 0.75 };
+  if (c.kind === "referral") return { stroke: "var(--ink-3)", strokeWidth: 1, strokeDasharray: "5 4", opacity: 0.7 };
+  return { stroke: "var(--ink-3)", strokeWidth: 1, opacity: 0.32 };
+}
+
+function zoneFill(shade: Shade, z: NetworkView["zones"][number]) {
+  if (shade === "vulnerability") return `color-mix(in oklab, var(--accent-2) ${Math.round(6 + z.vulnerability_score * 40)}%, var(--surface-2))`;
+  const unmet = z.unmet_last_hour || 0;
+  const mult = z.demand_multiplier || 1;
+  if (unmet > 0) return `color-mix(in oklab, var(--crit) ${Math.round(20 + Math.min(1, unmet / 6) * 22)}%, var(--surface-2))`;
+  if (mult > 1.01) return `color-mix(in oklab, var(--warn) ${Math.round(8 + Math.min(1, (mult - 1) / 1.2) * 34)}%, var(--surface-2))`;
+  return "var(--surface-2)";
+}
+
+export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAULT_FILTERS, height = 620, compact = false }: {
+  view: NetworkView; selection?: Selection; onSelect?: (s: Selection) => void; filters?: Filters; height?: number; compact?: boolean;
 }) {
-  const { nodes, edges } = useMemo(() => {
-    const maxY = 22;
-    const pos = (x: number, y: number) => ({ x: x * SCALE, y: (maxY - y) * SCALE });
-    const disruptedIds = new Set<string>();
-    view.connections.filter((c) => c.status && c.status !== "open").forEach((c) => { disruptedIds.add(c.source); disruptedIds.add(c.target); });
-    view.hospitals.filter((h) => h.operational_status !== "operational").forEach((h) => disruptedIds.add(h.id));
-    view.depots.filter((d) => d.operational_status !== "operational").forEach((d) => disruptedIds.add(d.id));
-    view.zones.filter((z) => (z.demand_multiplier || 1) > 1.01 || (z.unmet_last_hour || 0) > 0).forEach((z) => disruptedIds.add(z.id));
+  const [ref, { w, h }] = useSize<HTMLDivElement>();
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
 
-    const dimFor = (kind: EntityKind, id: string, problem: boolean, high: boolean) =>
-      (filters.status === "problem" && !problem) || (filters.capacity === "high" && kind === "hospital" && !high) || (filters.disruptedOnly && !disruptedIds.has(id));
+  const m = useMemo(() => {
+    if (!w || !h) return null;
+    const all = [...view.zones, ...view.hospitals, ...view.depots];
+    const pad = compact ? 1.1 : 1.7;
+    const X0 = Math.min(...all.map((e) => e.x_km)) - pad, X1 = Math.max(...all.map((e) => e.x_km)) + pad;
+    const Y0 = Math.min(...all.map((e) => e.y_km)) - pad, Y1 = Math.max(...all.map((e) => e.y_km)) + pad;
+    const margin = compact ? 8 : 20;
+    const k = Math.min((w - 2 * margin) / (X1 - X0), (h - 2 * margin) / (Y1 - Y0));
+    const ox = (w - k * (X1 - X0)) / 2, oy = (h - k * (Y1 - Y0)) / 2;
+    const P = (x: number, y: number): [number, number] => [ox + (x - X0) * k, oy + (Y1 - y) * k];
 
-    const ns: Node[] = [];
-    if (filters.kinds.zone) {
-      for (const z of view.zones) {
-        const problem = (z.unmet_last_hour || 0) > 0 || (z.demand_multiplier || 1) > 1.01;
-        ns.push({ id: z.id, type: "zone", position: pos(z.x_km, z.y_km), data: { name: z.name, pop: z.synthetic_population, vul: z.vulnerability_score, unmet: z.unmet_last_hour || 0, mult: z.demand_multiplier || 1, dim: dimFor("zone", z.id, problem, true), selected: selection?.id === z.id } });
-      }
+    const at = new Map<string, [number, number]>();
+    all.forEach((e) => at.set(e.id, P(e.x_km, e.y_km)));
+
+    const zpts = view.zones.map((z) => at.get(z.id)!);
+    const vor = Delaunay.from(zpts).voronoi([0, 0, w, h]);
+    const cells = view.zones.map((z, i) => ({ z, d: vor.renderCell(i) }));
+    const hull = Delaunay.from(all.map((e) => at.get(e.id)!)).hullPolygon();
+    const hullD = `M${hull.map((p) => p.map((n) => n.toFixed(1)).join(" ")).join("L")}Z`;
+    const rim = 2 * pad * 0.82 * k;
+
+    // Graticule every 2 km across the whole frame, so the region reads as land on an instrument grid.
+    const grid: { x?: number; y?: number }[] = [];
+    for (let gx = Math.ceil((X0 - ox / k) / 2) * 2; ; gx += 2) { const px = P(gx, 0)[0]; if (px > w) break; grid.push({ x: px }); }
+    for (let gy = Math.floor((Y1 + oy / k) / 2) * 2; ; gy -= 2) { const py = P(0, gy)[1]; if (py > h) break; grid.push({ y: py }); }
+
+    // Ambulances grouped by where they are.
+    const amb = new Map<string, { count: number; busy: number }>();
+    for (const a of view.ambulances) {
+      const cur = amb.get(a.current_zone) || { count: 0, busy: 0 };
+      cur.count += 1;
+      if (a.availability_status !== "available") cur.busy += 1;
+      amb.set(a.current_zone, cur);
     }
-    if (filters.kinds.hospital) {
-      for (const h of view.hospitals) {
-        const occ = h.occupancy_ratio ?? h.occupied_beds / (h.effective_beds || h.total_beds);
-        ns.push({ id: h.id, type: "hospital", position: { x: h.x_km * SCALE - 50, y: (maxY - h.y_km) * SCALE - 10 }, data: { name: h.name, type: h.facility_type, occ, status: h.operational_status, beds: h.total_beds, eff: h.effective_beds ?? h.total_beds, shortage: !!h.shortage?.length, dim: dimFor("hospital", h.id, h.operational_status !== "operational", occ >= 0.85), selected: selection?.id === h.id } });
-      }
+
+    const hospR = (t: string) => (compact ? { tertiary: 8, secondary: 7, primary: 6 } : { tertiary: 12, secondary: 10, primary: 8.5 })[t as "primary"] ?? 8;
+    const zoneR = (pop: number) => (compact ? 1.8 : 2.5) + (pop / 95000) * (compact ? 1.5 : 2.5);
+
+    // Labels: hospitals first, then depots, then zones; each takes the first free side.
+    const placed: Box[] = [];
+    view.hospitals.forEach((hh) => { const [x, y] = at.get(hh.id)!; const r = hospR(hh.facility_type) + 4; placed.push({ x: x - r, y: y - r, w: 2 * r, h: 2 * r }); });
+    view.depots.forEach((d) => { const [x, y] = at.get(d.id)!; placed.push({ x: x - 8, y: y - 8, w: 16, h: 16 }); });
+    view.zones.forEach((z) => { const [x, y] = at.get(z.id)!; const r = zoneR(z.synthetic_population) + 3; placed.push({ x: x - r, y: y - r, w: 2 * r, h: 2 * r }); });
+    const labels: Label[] = [];
+    const place = (key: string, sel: NonNullable<Selection>, x: number, y: number, r: number, lines: LabelLine[], preferLeft: boolean, amb?: Label["amb"]) => {
+      const bw = Math.max(...lines.map(lineWidth));
+      const bh = lines.reduce((s, l) => s + l.size + LINE_GAP, -LINE_GAP);
+      const gap = 5;
+      const cands: (Box & { anchor: "start" | "end" })[] = [
+        { x: x + r + gap, y: y - bh / 2, w: bw, h: bh, anchor: "start" },
+        { x: x - r - gap - bw, y: y - bh / 2, w: bw, h: bh, anchor: "end" },
+        { x: x + r + gap - 2, y: y + r - 2, w: bw, h: bh, anchor: "start" },
+        { x: x - r - gap - bw + 2, y: y - r - bh + 2, w: bw, h: bh, anchor: "end" },
+        { x: x + r + gap - 2, y: y - r - bh + 2, w: bw, h: bh, anchor: "start" },
+        { x: x - r - gap - bw + 2, y: y + r - 2, w: bw, h: bh, anchor: "end" },
+      ];
+      if (preferLeft) [cands[0], cands[1]] = [cands[1], cands[0]];
+      const score = (c: Box) => placed.reduce((s, p) => s + overlap(c, p), 0) + (c.x < 2 || c.x + c.w > w - 2 || c.y < 2 || c.y + c.h > h - 2 ? 1e6 : 0);
+      let best = cands[0], bestS = Infinity;
+      for (const c of cands) { const s = score(c); if (s < bestS) { best = c; bestS = s; } if (s === 0) break; }
+      placed.push({ x: best.x - 2, y: best.y - 2, w: best.w + 4, h: best.h + 4 });
+      labels.push({ key, lines, box: best, anchor: best.anchor, sel, amb });
+    };
+    const ambLine = (id: string): LabelLine | null => {
+      const a = amb.get(id);
+      if (!a || compact) return null;
+      return { size: 10.5, parts: [{ t: `${a.count} amb`, mono: true, color: "var(--ink-3)" }, ...(a.busy ? [{ t: ` · ${a.busy} busy`, mono: true, color: "var(--accent)" }] : [])] };
+    };
+
+    const ex = (n: number) => w * 0.62 < n; // near the right edge: label to the left
+    for (const hh of view.hospitals) {
+      const [x, y] = at.get(hh.id)!;
+      const occ = hh.occupancy_ratio ?? hh.occupied_beds / (hh.effective_beds || hh.total_beds);
+      const bad = hh.operational_status !== "operational";
+      const lines: LabelLine[] = [{ size: compact ? 11 : 12.5, parts: [{ t: compact ? shortName(hh.name) : hh.name, color: "var(--ink)", weight: 500 }] }];
+      lines.push({ size: compact ? 10 : 11, parts: [{ t: `${Math.round(occ * 100)}%`, mono: true, color: bad ? STATUS_INK[hh.operational_status] : "var(--ink-2)" }, ...(!compact ? [{ t: ` of ${hh.effective_beds ?? hh.total_beds} beds`, mono: true, color: "var(--ink-3)" }] : []), ...(bad ? [{ t: ` ${hh.operational_status}`, color: STATUS_INK[hh.operational_status] }] : [])] });
+      const al = ambLine(hh.id);
+      if (al) lines.push(al);
+      if (filters.kinds.hospital) place(hh.id, { kind: "hospital", id: hh.id }, x, y, hospR(hh.facility_type) + 2, lines, ex(x), al ? { id: hh.id, lineIndex: lines.length - 1 } : undefined);
     }
-    if (filters.kinds.depot) {
-      for (const d of view.depots) {
-        ns.push({ id: d.id, type: "depot", position: { x: d.x_km * SCALE - 40, y: (maxY - d.y_km) * SCALE }, data: { name: d.name, status: d.operational_status, factor: d.capacity_factor ?? 1, dim: dimFor("depot", d.id, d.operational_status !== "operational", true), selected: selection?.id === d.id } });
-      }
+    for (const d of view.depots) {
+      const [x, y] = at.get(d.id)!;
+      const bad = d.operational_status !== "operational";
+      const lines: LabelLine[] = [{ size: compact ? 10 : 11, parts: [{ t: d.name.replace(" Medical Supply Depot", " depot"), color: "var(--ink-2)" }, ...(bad ? [{ t: ` ${Math.round((d.capacity_factor ?? 1) * 100)}%`, mono: true, color: "var(--serious)" }] : [])] }];
+      if (filters.kinds.depot && !compact) place(d.id, { kind: "depot", id: d.id }, x, y, 7, lines, ex(x));
     }
-    if (filters.kinds.ambulance) {
-      const at = new Map<string, { count: number; busy: number }>();
-      for (const a of view.ambulances) {
-        const k = a.current_zone;
-        const cur = at.get(k) || { count: 0, busy: 0 };
-        cur.count += 1;
-        if (a.availability_status !== "available") cur.busy += 1;
-        at.set(k, cur);
-      }
-      const locate = (id: string) => view.zones.find((z) => z.id === id) || view.hospitals.find((h) => h.id === id);
-      for (const [loc, v] of at) {
-        const e = locate(loc);
-        if (!e) continue;
-        ns.push({ id: `amb-${loc}`, type: "ambulance", position: { x: e.x_km * SCALE + 26, y: (maxY - e.y_km) * SCALE - 14 }, data: { ...v, dim: filters.disruptedOnly || filters.status === "problem" ? v.busy === 0 : false, selected: selection?.kind === "ambulance" && selection.id === loc }, draggable: false });
-      }
+    for (const z of view.zones) {
+      const [x, y] = at.get(z.id)!;
+      const unmet = z.unmet_last_hour || 0, mult = z.demand_multiplier || 1;
+      const problem = unmet > 0 || mult > 1.01;
+      if (!filters.kinds.zone || (compact && !problem)) continue;
+      const lines: LabelLine[] = [{ size: compact ? 10 : 11, parts: [{ t: z.name, color: "var(--ink-2)" }] }];
+      if (problem) lines.push({ size: 10.5, parts: [...(mult > 1.01 ? [{ t: `×${mult.toFixed(1)} demand`, mono: true, color: "var(--warn)" }] : []), ...(unmet > 0 ? [{ t: `${mult > 1.01 ? " · " : ""}${unmet} unmet`, mono: true, color: "var(--crit)" }] : [])] });
+      const al = filters.kinds.ambulance ? ambLine(z.id) : null;
+      if (al) lines.push(al);
+      place(z.id, { kind: "zone", id: z.id }, x, y, zoneR(z.synthetic_population) + 1, lines, ex(x), al ? { id: z.id, lineIndex: lines.length - 1 } : undefined);
     }
-    const present = new Set(ns.map((n) => n.id));
-    const es: Edge[] = view.connections
-      .filter((c) => present.has(c.source) && present.has(c.target))
-      .filter((c) => !filters.disruptedOnly || (c.status && c.status !== "open"))
-      .map((c) => ({ id: c.id, source: c.source, target: c.target, style: edgeStyle(c), label: c.status === "closed" ? "closed" : undefined,
-        labelStyle: { fill: "var(--crit)", fontSize: 10 }, labelBgStyle: { fill: "var(--surface)" }, focusable: false }));
-    return { nodes: ns, edges: es };
-  }, [view, filters, selection]);
+
+    // What counts as disrupted, for the "active disruptions only" filter.
+    const disrupted = new Set<string>();
+    view.connections.filter((c) => c.status && c.status !== "open").forEach((c) => { disrupted.add(c.source); disrupted.add(c.target); });
+    view.hospitals.filter((x) => x.operational_status !== "operational").forEach((x) => disrupted.add(x.id));
+    view.depots.filter((x) => x.operational_status !== "operational").forEach((x) => disrupted.add(x.id));
+    view.zones.filter((z) => (z.demand_multiplier || 1) > 1.01 || (z.unmet_last_hour || 0) > 0).forEach((z) => disrupted.add(z.id));
+
+    return { k, P, at, cells, hullD, rim, grid, labels, hospR, zoneR, disrupted, amb };
+  }, [view, filters, w, h, compact]);
+
+  const kindOf = (id: string): EntityKind => (id.startsWith("H") ? "hospital" : id.startsWith("D") ? "depot" : "zone");
+  const visible = (id: string) => filters.kinds[kindOf(id)];
+  const dim = (kind: EntityKind, id: string, problem: boolean, high = true) =>
+    (filters.status === "problem" && !problem) || (filters.capacity === "high" && kind === "hospital" && !high) || (filters.disruptedOnly && !!m && !m.disrupted.has(id));
+
+  const pick = (s: NonNullable<Selection>) => onSelect?.(selection?.kind === s.kind && selection.id === s.id ? null : s);
+  const hit = (s: NonNullable<Selection>, label: string) => onSelect ? {
+    role: "button", tabIndex: 0, "aria-label": label, className: "map-hit cursor-pointer",
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); pick(s); },
+    onKeyDown: (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(s); } },
+  } : {};
+  const isSel = (id: string) => selection?.id === id && selection.kind !== "ambulance";
+
+  const links = m ? view.connections.filter((c) => visible(c.source) && visible(c.target)) : [];
+  const disruptedLinks = links.filter((c) => c.status && c.status !== "open");
+  const selLinks = selection && selection.kind !== "ambulance" ? links.filter((c) => c.source === selection.id || c.target === selection.id) : [];
+  const baseLinks = filters.disruptedOnly ? [] : links.filter((c) => (!c.status || c.status === "open") && filters.links[c.kind as LinkKind] && !selLinks.includes(c));
+  const halo = { paintOrder: "stroke" as const, stroke: "var(--bg)", strokeWidth: 3.5, strokeLinejoin: "round" as const };
 
   return (
-    <div style={{ height }} className="rounded-lg border border-line bg-surface" aria-label="Network graph of hospitals, population zones, depots and ambulances">
-      <ReactFlow
-        nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.08 }} minZoom={0.3} maxZoom={2.5}
-        nodesDraggable={false} nodesConnectable={false} elementsSelectable proOptions={{ hideAttribution: true }}
-        onNodeClick={(_, n) => {
-          if (n.type === "ambulance") onSelect({ kind: "ambulance", id: n.id.replace("amb-", "") });
-          else onSelect({ kind: n.type as EntityKind, id: n.id });
-        }}
-        onPaneClick={() => onSelect(null)}
-      >
-        <Background color="var(--grid)" gap={SCALE} size={1} />
-        <Controls showInteractive={false} position="bottom-right" />
-      </ReactFlow>
+    <div
+      ref={ref} style={{ height }} className="relative overflow-hidden rounded-xl border border-line bg-[var(--map-bg)]"
+      onClick={() => onSelect?.(null)}
+    >
+      {m && (
+        <svg width={w} height={h} className="block select-none" role="group" aria-label="Map of the synthetic region: population zones, hospitals, supply depots and the links between them">
+          <defs>
+            <mask id={`${uid}-land`}>
+              <rect width={w} height={h} fill="black" />
+              <path d={m.hullD} fill="white" stroke="white" strokeWidth={m.rim} strokeLinejoin="round" />
+            </mask>
+          </defs>
+
+          {m.grid.map((g, i) => g.x !== undefined
+            ? <line key={i} x1={g.x} x2={g.x} y1={0} y2={h} stroke="var(--grid)" strokeWidth={1} />
+            : <line key={i} x1={0} x2={w} y1={g.y} y2={g.y} stroke="var(--grid)" strokeWidth={1} />)}
+
+          {/* Land: a 1px rim, then the zone cells separated by hairline gaps. */}
+          <path d={m.hullD} fill="none" stroke="var(--line-strong)" strokeWidth={m.rim + 2} strokeLinejoin="round" />
+          <g mask={`url(#${uid}-land)`}>
+            <rect width={w} height={h} fill="var(--bg)" />
+            {m.cells.map(({ z, d }) => {
+              const problem = (z.unmet_last_hour || 0) > 0 || (z.demand_multiplier || 1) > 1.01;
+              return (
+                <path
+                  key={z.id} d={d} fill={filters.kinds.zone ? zoneFill(filters.shade, z) : "var(--surface-2)"} stroke="var(--map-bg)" strokeWidth={compact ? 1.5 : 2}
+                  opacity={filters.kinds.zone && dim("zone", z.id, problem) ? 0.35 : 1}
+                  className={onSelect && filters.kinds.zone ? "zone-cell" : undefined}
+                  {...(filters.kinds.zone ? hit({ kind: "zone", id: z.id }, `${z.name} zone`) : {})}
+                />
+              );
+            })}
+            {selection?.kind === "zone" && m.cells.filter((c) => c.z.id === selection.id).map(({ z, d }) => (
+              <path key={z.id} d={d} fill="none" stroke="var(--accent)" strokeWidth={2.5} pointerEvents="none" />
+            ))}
+          </g>
+
+          {/* Links */}
+          <g pointerEvents="none">
+            {[...baseLinks, ...selLinks, ...disruptedLinks].map((c) => {
+              const [x1, y1] = m.at.get(c.source)!, [x2, y2] = m.at.get(c.target)!;
+              const s = linkStyle(c, selLinks.includes(c));
+              return <line key={c.id + (selLinks.includes(c) ? "-s" : "")} x1={x1} y1={y1} x2={x2} y2={y2} {...s} strokeLinecap="round" />;
+            })}
+          </g>
+
+          {/* Zone centres */}
+          {filters.kinds.zone && view.zones.map((z) => {
+            const [x, y] = m.at.get(z.id)!;
+            const problem = (z.unmet_last_hour || 0) > 0 || (z.demand_multiplier || 1) > 1.01;
+            return <circle key={z.id} cx={x} cy={y} r={m.zoneR(z.synthetic_population)} fill={(z.unmet_last_hour || 0) > 0 ? "var(--crit)" : "var(--ink-3)"} opacity={dim("zone", z.id, problem) ? 0.35 : 1} pointerEvents="none" />;
+          })}
+
+          {/* Depots */}
+          {filters.kinds.depot && view.depots.map((d) => {
+            const [x, y] = m.at.get(d.id)!;
+            const bad = d.operational_status !== "operational";
+            const s = compact ? 5 : 7;
+            return (
+              <g key={d.id} opacity={dim("depot", d.id, bad) ? 0.35 : 1} {...hit({ kind: "depot", id: d.id }, d.name)}>
+                <circle cx={x} cy={y} r={s + 6} fill="transparent" />
+                <rect x={x - s} y={y - s} width={2 * s} height={2 * s} transform={`rotate(45 ${x} ${y})`} fill="var(--surface)" stroke={isSel(d.id) ? "var(--accent)" : bad ? "var(--serious)" : "var(--accent-2)"} strokeWidth={isSel(d.id) ? 2.5 : 1.5} className="map-mark" />
+              </g>
+            );
+          })}
+
+          {/* Hospitals: occupancy ring around a plain marker */}
+          {filters.kinds.hospital && view.hospitals.map((hh) => {
+            const [x, y] = m.at.get(hh.id)!;
+            const r = m.hospR(hh.facility_type);
+            const occ = Math.min(1, hh.occupancy_ratio ?? hh.occupied_beds / (hh.effective_beds || hh.total_beds));
+            const bad = hh.operational_status !== "operational";
+            const ink = bad ? STATUS_INK[hh.operational_status] : "var(--ink)";
+            const sw = compact ? 2.5 : 3.5;
+            const c = r * 0.42;
+            return (
+              <g key={hh.id} opacity={dim("hospital", hh.id, bad, occ >= 0.85) ? 0.3 : 1} {...hit({ kind: "hospital", id: hh.id }, `${hh.name}, ${Math.round(occ * 100)}% occupied, ${hh.operational_status}`)}>
+                <circle cx={x} cy={y} r={r + 8} fill="transparent" />
+                {isSel(hh.id) && <circle cx={x} cy={y} r={r + sw + 3} fill="none" stroke="var(--accent)" strokeWidth={1.5} />}
+                <circle cx={x} cy={y} r={r} fill="var(--surface)" stroke="var(--surface-3)" strokeWidth={sw} className="map-mark" />
+                <path d={arcPath(x, y, r, occ)} fill="none" stroke={ink} strokeWidth={sw} strokeLinecap="round" />
+                <path d={`M${x - c} ${y}H${x + c}M${x} ${y - c}V${y + c}`} stroke={bad ? ink : "var(--ink-2)"} strokeWidth={compact ? 1.5 : 2} strokeLinecap="round" />
+              </g>
+            );
+          })}
+
+          {/* Disrupted link labels */}
+          {disruptedLinks.map((c) => {
+            const [x1, y1] = m.at.get(c.source)!, [x2, y2] = m.at.get(c.target)!;
+            return <text key={c.id + "-t"} x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} textAnchor="middle" fontSize={10.5} fill={c.status === "closed" ? "var(--crit)" : "var(--warn)"} style={halo} pointerEvents="none">{c.status}</text>;
+          })}
+
+          {/* Labels, drawn last so they sit above everything */}
+          {m.labels.map((l) => {
+            const tx = l.anchor === "start" ? l.box.x : l.box.x + l.box.w;
+            let y = l.box.y;
+            const kind = l.sel.kind;
+            const problem = kind === "zone" ? m.disrupted.has(l.sel.id) : kind === "hospital" ? view.hospitals.find((x) => x.id === l.sel.id)?.operational_status !== "operational" : view.depots.find((x) => x.id === l.sel.id)?.operational_status !== "operational";
+            return (
+              <g key={l.key} opacity={dim(kind, l.sel.id, problem) ? 0.35 : 1}>
+                {l.lines.map((line, i) => {
+                  y += line.size;
+                  const ly = y;
+                  y += LINE_GAP;
+                  const isAmb = l.amb && i === l.amb.lineIndex;
+                  return (
+                    <text
+                      key={i} x={tx} y={ly - 2} textAnchor={l.anchor} fontSize={line.size} style={halo}
+                      {...(isAmb ? hit({ kind: "ambulance", id: l.amb!.id }, `Ambulances at ${l.lines[0].parts[0].t}`) : hit(l.sel, l.lines[0].parts[0].t))}
+                      className={isAmb ? "map-hit map-amb cursor-pointer" : onSelect ? "map-hit cursor-pointer" : undefined}
+                    >
+                      {line.parts.map((p, j) => (
+                        <tspan key={j} fill={p.color} fontWeight={p.weight} fontFamily={p.mono ? "var(--font-plex-mono), monospace" : undefined}>{p.t}</tspan>
+                      ))}
+                    </text>
+                  );
+                })}
+              </g>
+            );
+          })}
+
+          {/* Scale bar */}
+          {!compact && (
+            <g transform={`translate(${16} ${h - 18})`} pointerEvents="none">
+              <path d={`M0 -4V0H${5 * m.k}V-4`} fill="none" stroke="var(--ink-3)" strokeWidth={1} />
+              <text x={5 * m.k + 6} y={0} fontSize={10.5} fill="var(--ink-3)" fontFamily="var(--font-plex-mono), monospace">5 km</text>
+            </g>
+          )}
+        </svg>
+      )}
     </div>
   );
 }
 
-export function GraphLegend() {
-  const item = (el: React.ReactNode, label: string) => (
-    <li className="flex items-center gap-2">{el}<span>{label}</span></li>
-  );
+function Glyph({ children }: { children: React.ReactNode }) {
+  return <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden className="shrink-0">{children}</svg>;
+}
+
+export function GraphLegend({ shade = "pressure" }: { shade?: Shade }) {
+  const item = (g: React.ReactNode, label: string) => <li className="flex items-center gap-2 whitespace-nowrap">{g}<span>{label}</span></li>;
+  const swatch = (fill: string) => <Glyph><rect x="3" y="1" width="16" height="12" rx="3" fill={fill} /></Glyph>;
   return (
-    <ul className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-[12px] text-ink-2 sm:grid-cols-3 lg:grid-cols-4">
-      {item(<span className="inline-block h-3 w-5 rounded-sm border border-line-strong bg-surface-2" />, "Hospital (bar = occupancy)")}
-      {item(<span className="inline-block size-3 rounded-full border border-line-strong" style={{ background: "color-mix(in oklab, var(--accent-2) 40%, var(--surface))" }} />, "Population zone (shade = vulnerability)")}
-      {item(<Package className="size-3.5 text-accent-2" />, "Supply depot")}
-      {item(<AmbIcon className="size-3.5 text-ink-2" />, "Ambulances (count · busy)")}
-      {item(<span className="inline-block w-5 border-t border-line-strong" />, "Road link")}
-      {item(<span className="inline-block w-5 border-t border-dashed border-ink-3" />, "Referral link")}
-      {item(<span className="inline-block w-5 border-t-2 border-dotted border-accent-2" />, "Supply route")}
-      {item(<span className="inline-block w-5 border-t-2 border-dashed border-crit" />, "Closed link")}
-      {item(<span className="inline-block w-5 border-t-2 border-dashed border-warn" />, "Slowed link")}
-      {item(<span className="inline-block size-3 rounded-full border-2 border-crit" />, "Zone with unmet demand")}
-      {item(<AlertTriangle className="size-3.5 text-warn" />, "Strained / degraded facility")}
-      {item(<AlertOctagon className="size-3.5 text-crit" />, "Critical / offline facility")}
+    <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[12px] text-ink-2">
+      {item(<Glyph><circle cx="11" cy="7" r="5" fill="var(--surface)" stroke="var(--surface-3)" strokeWidth="2" /><path d={arcPath(11, 7, 5, 0.7)} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" /></Glyph>, "Hospital, ring = bed occupancy")}
+      {item(<Glyph><rect x="7" y="3" width="8" height="8" transform="rotate(45 11 7)" fill="var(--surface)" stroke="var(--accent-2)" strokeWidth="1.5" /></Glyph>, "Supply depot")}
+      {item(<Glyph><circle cx="11" cy="7" r="3" fill="var(--ink-3)" /></Glyph>, "Zone centre, size = population")}
+      {shade === "pressure" ? (
+        <>
+          {item(swatch("color-mix(in oklab, var(--warn) 26%, var(--surface-2))"), "Demand above baseline")}
+          {item(swatch("color-mix(in oklab, var(--crit) 34%, var(--surface-2))"), "Unmet demand")}
+        </>
+      ) : (
+        <li className="flex items-center gap-2 whitespace-nowrap">
+          <span className="num text-ink-3">low</span>
+          <span className="flex">{[0.1, 0.35, 0.6, 0.85].map((v) => <span key={v} className="h-3 w-4 first:rounded-l last:rounded-r" style={{ background: `color-mix(in oklab, var(--accent-2) ${Math.round(6 + v * 40)}%, var(--surface-2))` }} />)}</span>
+          <span className="num text-ink-3">high</span>
+          <span>vulnerability</span>
+        </li>
+      )}
+      {item(<Glyph><line x1="2" y1="7" x2="20" y2="7" stroke="var(--ink-3)" strokeWidth="1.5" /></Glyph>, "Road")}
+      {item(<Glyph><line x1="2" y1="7" x2="20" y2="7" stroke="var(--ink-3)" strokeWidth="1.5" strokeDasharray="5 4" /></Glyph>, "Referral")}
+      {item(<Glyph><line x1="2" y1="7" x2="20" y2="7" stroke="var(--accent-2)" strokeWidth="1.5" strokeDasharray="2 3" /></Glyph>, "Supply route")}
+      {item(<Glyph><line x1="2" y1="7" x2="20" y2="7" stroke="var(--crit)" strokeWidth="2.5" strokeDasharray="6 4" /></Glyph>, "Closed link")}
+      {item(<Glyph><line x1="2" y1="7" x2="20" y2="7" stroke="var(--warn)" strokeWidth="2.5" strokeDasharray="8 4" /></Glyph>, "Slowed link")}
     </ul>
   );
 }

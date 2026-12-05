@@ -1,29 +1,44 @@
 "use client";
 
-import { Activity, FileText, FlaskConical, Network, Play, Plus } from "lucide-react";
+import { AlertOctagon, AlertTriangle, ArrowUpRight, CheckCircle2, CircleDashed, FileText, FlaskConical, Network, Play, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/charts";
-import { Button, Card, cx, ErrorState, Loading, PageHeader, Segmented, Stat, StatusBadge } from "@/components/ui";
+import { GraphLegend, NetworkGraph, OccupancyRing, STATUS_INK, shortName } from "@/components/network-graph";
+import { Button, Card, cx, ErrorState, Loading, PageHeader, Segmented, StatusBadge } from "@/components/ui";
 import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
+import { useApi } from "@/lib/hooks";
 import { useTwin } from "@/lib/twin-context";
+import type { NetworkView } from "@/lib/types";
 
 const AGENT_NAMES: Record<string, string> = {
   population: "Population", hospital: "Hospital", supply: "Supply Chain", mobility: "Mobility",
   red_team: "Red Team", defence: "Defence", evaluator: "Scientific Evaluator",
 };
 
-const STATUS_TEXT: Record<string, string> = {
-  normal: "No facility critical, no shortages, no unmet demand in the last 6 simulated hours.",
-  under_pressure: "Three or more facilities above 90% occupancy, a supply shortage, a waiting queue above 10, or some unmet demand.",
-  critical: "Two or more facilities critical/offline, or at least 10% of demand unmet over the last 6 simulated hours.",
-  recovering: "Conditions are back within normal thresholds but were not in the previous 6 simulated hours.",
+const STATUS: Record<string, { label: string; text: string; ink: string; Icon: typeof CheckCircle2 }> = {
+  normal: { label: "Normal", ink: "text-[#5cc874]", Icon: CheckCircle2, text: "No facility critical, no shortages and no unmet demand in the last 6 simulated hours." },
+  under_pressure: { label: "Under pressure", ink: "text-warn", Icon: AlertTriangle, text: "Three or more facilities above 90% occupancy, a supply shortage, a waiting queue above 10, or some unmet demand." },
+  critical: { label: "Critical", ink: "text-[#f07a7a]", Icon: AlertOctagon, text: "Two or more facilities critical or offline, or at least 10% of demand unmet over the last 6 simulated hours." },
+  recovering: { label: "Recovering", ink: "text-accent", Icon: CircleDashed, text: "Back within normal thresholds after a period outside them in the previous 6 simulated hours." },
 };
+
+function Figure({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "warn" | "crit" }) {
+  return (
+    <div className="flex flex-col gap-1 px-5 py-4">
+      <dt className="text-[12.5px] text-ink-3">{label}</dt>
+      <dd className={cx("num text-[22px] leading-7", tone === "crit" ? "text-[#f07a7a]" : tone === "warn" ? "text-warn" : "text-ink")}>{value}</dd>
+      {hint && <dd className="text-[12px] text-ink-3">{hint}</dd>}
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const { overview: ov, overviewError, health, healthError, reloadOverview } = useTwin();
   const [demandView, setDemandView] = useState<"timeline" | "zones">("timeline");
+  const simId = ov?.view.simulation_id;
+  const map = useApi<NetworkView>(ov ? (simId ? `/api/network?simulation_id=${simId}&hour=${ov.view.hour}` : "/api/network?view=initial") : null);
 
   if (overviewError && !ov) return <><PageHeader title="Overview" /><ErrorState message={overviewError} onRetry={reloadOverview} /></>;
   if (!ov) return <><PageHeader title="Overview" /><Loading label="Loading network state" /></>;
@@ -31,16 +46,18 @@ export default function Dashboard() {
   const s = ov.summary;
   const rows = ov.series?.rows || [];
   const active = ov.active_simulation;
+  const st = STATUS[s.network_status] || STATUS.normal;
   const hospitals = [...ov.hospitals].sort((a, b) => (b.occupancy_ratio || 0) - (a.occupancy_ratio || 0));
-  const hospData = hospitals.map((h) => ({ name: h.name.replace(/ (General|Medical Centre|Community Hospital|District Hospital|Clinic|Regional|Health Centre|Hospital)$/, ""), full: h.name, occupied: h.occupied_beds, available: h.available_beds, status: h.operational_status, ratio: h.occupancy_ratio || 0 }));
   const zoneData = [...ov.zones].sort((a, b) => (b.current_demand_rate ?? b.demand_rate) - (a.current_demand_rate ?? a.demand_rate)).map((z) => ({ name: z.name, rate: +(z.current_demand_rate ?? z.demand_rate).toFixed(2) }));
-  const lastUpdate = active?.completed_at;
+  const running = ov.running_simulations.length > 0;
 
   return (
     <>
       <PageHeader
         title="Overview"
-        description="State of the synthetic healthcare network, the pressure it is under, and what the agents are doing."
+        description={active
+          ? <>The twin is showing <span className="text-ink">{active.scenario_name}</span> under {STRATEGY_LABEL[active.strategy]?.toLowerCase()}, seed {active.random_seed}, at hour {ov.view.hour}.</>
+          : "The synthetic regional network before any disruption. Launch a scenario to put it under load."}
         actions={
           <>
             <Button href="/scenarios?new=1" icon={<Plus className="size-4" />}>Create scenario</Button>
@@ -49,59 +66,84 @@ export default function Dashboard() {
         }
       />
 
-      {/* A. System status header */}
-      <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface px-4 py-3 text-[13px]">
-        <span className="flex items-center gap-2"><span className="text-ink-3">System</span><StatusBadge status={healthError ? "offline" : health?.status === "ok" ? "operational" : "degraded"} label={healthError ? "Unavailable" : health?.status === "ok" ? "Operational" : "Degraded"} /></span>
-        <span className="flex items-center gap-2"><span className="text-ink-3">Backend</span><StatusBadge status={healthError ? "offline" : "ok"} label={healthError ? "Offline" : "Connected"} /></span>
-        <span className="flex items-center gap-2"><span className="text-ink-3">Simulation</span>
-          {ov.running_simulations.length ? <StatusBadge status="running" label="Running" /> : active ? <StatusBadge status="completed" /> : <StatusBadge status="idle" label="None run yet" />}
-        </span>
-        <span className="flex min-w-0 items-center gap-2"><span className="text-ink-3">Scenario</span><span className="truncate text-ink">{active ? `${active.scenario_name} · ${STRATEGY_LABEL[active.strategy]}` : "Initial network state"}</span></span>
-        <span className="ml-auto flex items-center gap-2 text-ink-3">Last update <span className="num text-ink-2">{when(lastUpdate) === "–" ? "–" : when(lastUpdate)}</span></span>
-      </div>
+      {/* Hero: the region itself, next to its state */}
+      <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(360px,1fr)]">
+        <section className="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
+          <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
+            <div>
+              <h2 className="text-[14px] leading-6 font-medium">Regional network</h2>
+              <p className="text-[13px] text-ink-3">{s.zones} population zones, {s.hospitals} hospitals, {s.depots} supply depots{active ? <> · <span className="num">hour {ov.view.hour}{ov.view.duration ? ` of ${ov.view.duration}` : ""}</span></> : ""}</p>
+            </div>
+            <Link href="/digital-twin" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Open Digital Twin <ArrowUpRight className="size-3.5" aria-hidden /></Link>
+          </div>
+          <div className="px-3">
+            {map.data ? <NetworkGraph view={map.data} height={420} compact /> : map.error ? <div className="p-2"><ErrorState message={map.error} onRetry={map.reload} /></div> : <div className="h-[420px] rounded-xl bg-[var(--map-bg)]" />}
+          </div>
+          <div className="px-5 pt-3 pb-4"><GraphLegend /></div>
+        </section>
 
-      {/* B + C */}
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
-        <div className={cx("col-span-2 rounded-lg border px-4 py-3 md:col-span-3 xl:col-span-1",
-          s.network_status === "critical" ? "border-[color-mix(in_oklab,var(--crit)_50%,transparent)]" : s.network_status === "under_pressure" ? "border-[color-mix(in_oklab,var(--warn)_45%,transparent)]" : "border-line", "bg-surface")}>
-          <div className="text-[13px] text-ink-3">Network resilience</div>
-          <div className="mt-1.5"><StatusBadge status={s.network_status} /></div>
-          <p className="mt-2 text-[12px] leading-snug text-ink-3">{STATUS_TEXT[s.network_status]}</p>
+        <div className="flex min-w-0 flex-col gap-4">
+          <section className="rounded-xl border border-line bg-surface px-5 py-4">
+            <h2 className="text-[13px] text-ink-3">Network resilience</h2>
+            <div className={cx("mt-1 flex items-center gap-2.5 text-[28px] leading-9", st.ink)}>
+              <st.Icon className="size-6 shrink-0" aria-hidden />
+              {st.label}
+            </div>
+            <p className="mt-2 text-[13px] leading-relaxed text-ink-2">{st.text}</p>
+            <dl className="mt-4 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 border-t border-line pt-4 text-[13px]">
+              <dt className="text-ink-3">System</dt>
+              <dd><StatusBadge status={healthError ? "offline" : health?.status === "ok" ? "operational" : "degraded"} label={healthError ? "Unavailable" : health?.status === "ok" ? "Operational" : "Degraded"} /></dd>
+              <dt className="text-ink-3">Simulation</dt>
+              <dd>{running ? <StatusBadge status="running" label={`${ov.running_simulations.length} running`} /> : active ? <StatusBadge status="completed" /> : <StatusBadge status="idle" label="None run yet" />}</dd>
+              <dt className="text-ink-3">Scenario</dt>
+              <dd className="truncate text-ink">{active ? `${active.scenario_name} · ${STRATEGY_LABEL[active.strategy]}` : "Initial network state"}</dd>
+              <dt className="text-ink-3">Last update</dt>
+              <dd className="num text-ink-2">{when(active?.completed_at)}</dd>
+            </dl>
+          </section>
+
+          <section className="flex-1 rounded-xl border border-line bg-surface">
+            <dl className="grid grid-cols-2 [&>div:nth-child(even)]:border-l [&>div:nth-child(even)]:border-line [&>div:nth-child(n+3)]:border-t [&>div:nth-child(n+3)]:border-line">
+              <Figure label="Available beds" value={fmt(s.available_beds, 0)} hint={`of ${fmt(s.total_beds, 0)} usable`} tone={s.available_beds < 0.1 * s.total_beds ? "crit" : undefined} />
+              <Figure label="Ambulances busy" value={`${s.active_ambulances} / ${s.ambulances}`} hint={`${s.available_ambulances} available`} tone={s.active_ambulances >= 0.8 * s.ambulances ? "warn" : undefined} />
+              <Figure label="Demand" value={<>{fmt(s.demand_rate, 1)}<span className="text-[14px] text-ink-3"> /h</span></>} hint={active ? `synthetic, at hour ${ov.view.hour}` : "synthetic baseline"} />
+              <Figure label="Hospital supply" value={fmt(s.hospital_inventory.consumables, 0)} hint={`consumables · ${fmt(s.hospital_inventory.critical_kits, 0)} critical kits`} tone={s.short_hospitals.length ? "warn" : undefined} />
+              <Figure label="Depot inventory" value={fmt(s.depot_inventory.consumables, 0)} hint={`consumables in ${s.depots} depots`} />
+              <Figure label="Unmet demand" value={active?.metrics ? fmt(active.metrics.unmet_demand, 0) : "–"} hint={active?.metrics ? `of ${fmt(active.metrics.demand_total, 0)} units, ${pct(active.metrics.unmet_fraction)}` : "no run yet"} tone={active?.metrics && active.metrics.unmet_demand > 0 ? "warn" : undefined} />
+            </dl>
+          </section>
         </div>
-        <Stat label="Hospitals" value={s.hospitals} hint={`${s.zones} population zones`} />
-        <Stat label="Available beds" value={fmt(s.available_beds, 0)} hint={`of ${fmt(s.total_beds, 0)} usable`} tone={s.available_beds < 0.1 * s.total_beds ? "crit" : undefined} />
-        <Stat label="Active ambulances" value={`${s.active_ambulances} / ${s.ambulances}`} hint={`${s.available_ambulances} available`} />
-        <Stat label="Hospital supply stock" value={fmt(s.hospital_inventory.consumables, 0)} hint={`consumable units · ${fmt(s.hospital_inventory.critical_kits, 0)} critical kits`} tone={s.short_hospitals.length ? "warn" : undefined} />
-        <Stat label="Depot inventory" value={fmt(s.depot_inventory.consumables, 0)} hint={`consumable units in ${s.depots} depots`} />
-        <Stat label="Synthetic demand" value={`${fmt(s.demand_rate, 1)}/h`} hint={active ? `at hour ${ov.view.hour} of the run` : "baseline rate"} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        {/* D. Demand */}
         <Card className="xl:col-span-2" title="Emergency demand" subtitle={active ? `${active.scenario_name} · seed ${active.random_seed}` : "Baseline synthetic demand. Run a scenario to see a timeline."}
-          actions={<Segmented label="Demand view" value={demandView} onChange={setDemandView} options={[{ value: "timeline", label: "Scenario timeline" }, { value: "zones", label: "By zone" }]} />}>
+          actions={<Segmented label="Demand view" value={demandView} onChange={setDemandView} options={[{ value: "timeline", label: "Timeline" }, { value: "zones", label: "By zone" }]} />}>
           {demandView === "timeline" ? (
-            <ChartFrame title="Demand arrivals and unmet demand per simulated hour" unit="demand units" height={240}
+            <ChartFrame title="Arrivals and unmet demand per simulated hour" unit="demand units" height={260}
               legend={[{ label: "Arrivals", color: "var(--s1)" }, { label: "Unmet", color: "var(--s2)" }]}
               empty={rows.length ? undefined : "No simulation yet. Launch one from the Scenario Laboratory."}>
               <ResponsiveContainer>
-                <AreaChart data={rows} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
+                <AreaChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
+                  <defs>
+                    <linearGradient id="arr-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--s1)" stopOpacity={0.22} /><stop offset="1" stopColor="var(--s1)" stopOpacity={0.02} /></linearGradient>
+                    <linearGradient id="unmet-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--s2)" stopOpacity={0.45} /><stop offset="1" stopColor="var(--s2)" stopOpacity={0.05} /></linearGradient>
+                  </defs>
                   <CartesianGrid {...gridProps} />
-                  <XAxis dataKey="t" {...axisProps} tickFormatter={(t) => `${t}h`} minTickGap={24} />
-                  <YAxis {...axisProps} allowDecimals={false} />
+                  <XAxis dataKey="t" {...axisProps} axisLine={false} tickFormatter={(t) => `${t}h`} minTickGap={32} />
+                  <YAxis {...axisProps} axisLine={false} allowDecimals={false} />
                   <Tooltip {...tooltipProps} labelFormatter={(t) => `Hour ${t}`} />
-                  <Area type="monotone" dataKey="arrivals" name="Arrivals" stroke="var(--s1)" strokeWidth={2} fill="var(--s1)" fillOpacity={0.12} isAnimationActive={false} />
-                  <Area type="monotone" dataKey="unmet" name="Unmet" stroke="var(--s2)" strokeWidth={2} fill="var(--s2)" fillOpacity={0.15} isAnimationActive={false} />
+                  <Area type="monotone" dataKey="arrivals" name="Arrivals" stroke="var(--s1)" strokeWidth={1.75} fill="url(#arr-fill)" isAnimationActive={false} />
+                  <Area type="monotone" dataKey="unmet" name="Unmet" stroke="var(--s2)" strokeWidth={2} fill="url(#unmet-fill)" isAnimationActive={false} />
                 </AreaChart>
               </ResponsiveContainer>
             </ChartFrame>
           ) : (
-            <ChartFrame title={active ? `Demand rate by zone at hour ${ov.view.hour}` : "Baseline demand rate by zone"} unit="demand units per hour" height={240}>
+            <ChartFrame title={active ? `Demand rate by zone at hour ${ov.view.hour}` : "Baseline demand rate by zone"} unit="demand units per hour" height={260}>
               <ResponsiveContainer>
-                <BarChart data={zoneData} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
+                <BarChart data={zoneData} margin={{ top: 8, right: 8, bottom: 0, left: -12 }} barCategoryGap={6}>
                   <CartesianGrid {...gridProps} />
-                  <XAxis dataKey="name" {...axisProps} interval={0} angle={-35} textAnchor="end" height={56} />
-                  <YAxis {...axisProps} />
+                  <XAxis dataKey="name" {...axisProps} axisLine={false} interval={0} angle={-35} textAnchor="end" height={56} />
+                  <YAxis {...axisProps} axisLine={false} />
                   <Tooltip {...tooltipProps} />
                   <Bar dataKey="rate" name="Demand rate" fill="var(--s1)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 </BarChart>
@@ -110,57 +152,64 @@ export default function Dashboard() {
           )}
         </Card>
 
-        {/* G. Alerts */}
-        <Card title="Critical alerts" subtitle={`${ov.alerts.length} from the ${active ? "active simulation state" : "initial state"}`}>
+        <Card title="Alerts" subtitle={`${ov.alerts.length} from the ${active ? "active simulation state" : "initial state"}`}>
           {ov.alerts.length === 0 ? (
-            <p className="text-[13px] text-ink-3">No alerts. Thresholds: occupancy at or above 90%, stock below 25% of par, unmet demand, at least 80% of ambulances busy, closed links.</p>
+            <p className="text-[13px] leading-relaxed text-ink-3">No alerts. Thresholds: occupancy at or above 90%, stock below 25% of par, unmet demand, at least 80% of ambulances busy, closed links.</p>
           ) : (
-            <ul className="flex max-h-[262px] flex-col gap-2 overflow-y-auto pr-1">
+            <ul className="-mx-2 flex max-h-[292px] flex-col overflow-y-auto">
               {ov.alerts.map((a, i) => (
-                <li key={i} className="flex items-start gap-2 text-[13px]">
-                  <StatusBadge status={a.severity === "critical" ? "critical" : "warning"} label={a.severity === "critical" ? "Critical" : "Warning"} />
-                  <span className="text-ink-2">{a.message}</span>
+                <li key={i} className="flex items-start gap-2.5 rounded-lg px-2 py-2 text-[13px] leading-snug">
+                  {a.severity === "critical" ? <AlertOctagon className="mt-0.5 size-4 shrink-0 text-[#f07a7a]" aria-hidden /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />}
+                  <span className="text-ink-2"><span className={cx("mr-1.5 font-medium", a.severity === "critical" ? "text-[#f07a7a]" : "text-warn")}>{a.severity === "critical" ? "Critical" : "Warning"}</span>{a.message}</span>
                 </li>
               ))}
             </ul>
           )}
         </Card>
 
-        {/* E. Capacity */}
-        <Card className="xl:col-span-2" title="Hospital capacity" subtitle="Occupied and available usable beds, sorted by occupancy">
-          <ChartFrame title="Beds by facility" unit="beds" height={260} legend={[{ label: "Occupied", color: "var(--s1)" }, { label: "Available", color: "var(--s3)" }]}>
-            <ResponsiveContainer>
-              <BarChart data={hospData} layout="vertical" margin={{ top: 0, right: 12, bottom: 0, left: 0 }} barCategoryGap={6}>
-                <CartesianGrid {...gridProps} horizontal={false} vertical />
-                <XAxis type="number" {...axisProps} />
-                <YAxis type="category" dataKey="name" {...axisProps} width={104} />
-                <Tooltip {...tooltipProps} labelFormatter={(_, p) => { const d = p?.[0]?.payload; return d ? `${d.full} · ${pct(d.ratio, 0)} · ${d.status}` : ""; }} />
-                <Bar dataKey="occupied" stackId="a" name="Occupied" fill="var(--s1)" isAnimationActive={false} />
-                <Bar dataKey="available" stackId="a" name="Available" fill="var(--s3)" radius={[0, 4, 4, 0]} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          </ChartFrame>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {hospitals.filter((h) => h.operational_status !== "operational").map((h) => (
-              <span key={h.id} className="flex items-center gap-1.5 text-[12px] text-ink-2"><StatusBadge status={h.operational_status} /> {h.name}</span>
-            ))}
-            {hospitals.every((h) => h.operational_status === "operational") && <span className="text-[12px] text-ink-3">All facilities operational.</span>}
-          </div>
+        <Card className="xl:col-span-2" title="Hospital capacity" subtitle="Occupied of usable beds, most occupied first. The tick marks the 90% alert threshold."
+          actions={<span className="num text-[12.5px] whitespace-nowrap text-ink-3">{fmt(s.occupied_beds, 0)} / {fmt(s.total_beds, 0)} beds</span>}>
+          <ul className="grid grid-cols-1 gap-x-8 gap-y-1 md:grid-cols-2">
+            {hospitals.map((h) => {
+              const usable = h.effective_beds ?? h.total_beds;
+              const occ = Math.min(1, h.occupancy_ratio ?? h.occupied_beds / Math.max(1, usable));
+              const bad = h.operational_status !== "operational";
+              const ink = bad ? STATUS_INK[h.operational_status] : occ >= 0.9 ? "var(--warn)" : "var(--ink-2)";
+              return (
+                <li key={h.id} className="flex items-center gap-3 py-2">
+                  <OccupancyRing value={occ} size={30} stroke={3} color={ink} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="truncate text-[13.5px] text-ink" title={h.name}>{shortName(h.name)} <span className="text-[12px] text-ink-3">{h.facility_type}</span></span>
+                      <span className="num shrink-0 text-[12.5px]" style={{ color: ink }}>{Math.round(occ * 100)}%</span>
+                    </div>
+                    <div className="relative mt-1.5 h-1.5 rounded-full bg-surface-3">
+                      <div className="h-full rounded-full" style={{ width: `${occ * 100}%`, background: ink }} />
+                      <span className="absolute -top-0.5 h-2.5 w-px bg-ink-3" style={{ left: "90%" }} aria-hidden />
+                    </div>
+                    <div className="mt-1 flex justify-between text-[12px] text-ink-3">
+                      <span className="num">{h.occupied_beds} of {usable} beds{usable !== h.total_beds ? ` (${h.total_beds} total)` : ""}</span>
+                      {bad ? <span style={{ color: ink }}>{h.operational_status}</span> : <span className="num">{h.available_beds} free</span>}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </Card>
 
-        {/* F. Agents */}
-        <Card title="Agent activity" subtitle="Latest decision per agent" actions={<Link href="/agents" className="text-[13px] text-accent hover:underline">Command centre</Link>}>
-          <ul className="flex flex-col gap-2.5">
+        <Card title="Agent activity" subtitle="Latest decision per agent" actions={<Link href="/agents" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Command centre <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
+          <ul className="flex flex-col divide-y divide-line">
             {Object.entries(AGENT_NAMES).map(([id, name]) => {
-              const st = ov.agents[id]?.state || "idle";
+              const state = ov.agents[id]?.state || "idle";
               const dec = ov.recent_decisions.find((d) => d.agent_id === id);
               return (
-                <li key={id} className="text-[13px]">
+                <li key={id} className="py-2.5 text-[13px] first:pt-0 last:pb-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-ink">{name}</span>
-                    <StatusBadge status={st} />
+                    <span className="text-ink">{name}</span>
+                    <StatusBadge status={state} />
                   </div>
-                  <p className="mt-0.5 line-clamp-2 text-[12px] text-ink-3">{dec ? dec.explanation : "No decisions recorded yet."}</p>
+                  {dec && <p className="mt-1 line-clamp-2 text-[12px] leading-snug text-ink-3">{dec.explanation}</p>}
                 </li>
               );
             })}
@@ -168,27 +217,20 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {/* H. Quick actions */}
-      <Card className="mt-4" title="Quick actions">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          {[
-            { href: "/scenarios?new=1", icon: Plus, label: "Create scenario", hint: "Configure a disruption" },
-            { href: "/scenarios", icon: Play, label: "Launch simulation", hint: "Run a saved scenario" },
-            { href: "/digital-twin", icon: Network, label: "Open Digital Twin", hint: "Inspect entities" },
-            { href: "/experiments", icon: FlaskConical, label: "Compare experiments", hint: `${ov.counts.experiments || 0} experiments` },
-            { href: ov.latest_report ? `/reports/${ov.latest_report.id}` : "/reports", icon: FileText, label: "View latest report", hint: ov.latest_report ? ov.latest_report.title : "No report yet" },
-          ].map((q) => (
-            <Link key={q.label} href={q.href} className="flex items-start gap-3 rounded-md border border-line bg-surface-2 px-3 py-2.5 hover:border-line-strong hover:bg-surface-3">
-              <q.icon className="mt-0.5 size-4 text-accent" aria-hidden />
-              <span className="min-w-0"><span className="block text-[14px] text-ink">{q.label}</span><span className="block truncate text-[12px] text-ink-3">{q.hint}</span></span>
-            </Link>
-          ))}
-        </div>
-      </Card>
-      {active?.metrics && (
-        <p className="mt-3 flex items-center gap-2 text-[12px] text-ink-3"><Activity className="size-3.5" aria-hidden />
-          Active run: {fmt(active.metrics.unmet_demand, 0)} unmet of {fmt(active.metrics.demand_total, 0)} demand units ({pct(active.metrics.unmet_fraction)}), mean wait {fmt(active.metrics.avg_wait_hours, 2)} h. Figures are synthetic.</p>
-      )}
+      <nav aria-label="Quick actions" className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { href: "/scenarios?new=1", icon: Plus, label: "Create scenario", hint: "Configure a disruption" },
+          { href: "/digital-twin", icon: Network, label: "Open Digital Twin", hint: "Inspect any entity, replay any hour" },
+          { href: "/experiments", icon: FlaskConical, label: "Compare strategies", hint: `${ov.counts.experiments || 0} experiments so far` },
+          { href: ov.latest_report ? `/reports/${ov.latest_report.id}` : "/reports", icon: FileText, label: "Latest report", hint: ov.latest_report ? ov.latest_report.title : "No report yet" },
+        ].map((q) => (
+          <Link key={q.label} href={q.href} className="group flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 transition-colors hover:border-line-strong hover:bg-surface-2">
+            <q.icon className="size-4 shrink-0 text-ink-3 transition-colors group-hover:text-accent" aria-hidden />
+            <span className="min-w-0 flex-1"><span className="block text-[13.5px] text-ink">{q.label}</span><span className="block truncate text-[12px] text-ink-3">{q.hint}</span></span>
+            <ArrowUpRight className="size-3.5 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />
+          </Link>
+        ))}
+      </nav>
     </>
   );
 }

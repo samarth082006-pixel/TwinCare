@@ -132,16 +132,17 @@ export default function Arena() {
       />
       {error && <div className="mb-3"><ErrorState message={error} /></div>}
 
-      <ol className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" aria-label="Arena workflow">
+      <ol className="mb-6 grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-4 lg:grid-cols-7" aria-label="Arena workflow">
         {STAGES.map((s, i) => {
           const done = run ? i < idx : i === 0 && !!rtScenario;
           const current = run ? i === idx && run.status !== "failed" : i === 0;
           return (
-            <li key={s.key} className={cx("rounded-md border px-3 py-2 text-[13px]", done ? "border-line bg-surface text-ink-2" : current ? "border-accent bg-surface text-ink" : "border-line text-ink-3")}>
-              <div className="flex items-center gap-1.5">
-                {done ? <CheckCircle2 className="size-3.5 text-[#53c556]" aria-label="done" /> : <span className="num text-[11px]">{i + 1}</span>}
-                {s.label}
-              </div>
+            <li key={s.key} aria-current={current ? "step" : undefined} className="flex min-w-0 flex-col gap-2">
+              <span className={cx("h-1 rounded-full", done ? "bg-accent" : current ? "bg-[color-mix(in_oklab,var(--accent)_45%,var(--surface-3))]" : "bg-surface-3")} />
+              <span className={cx("flex items-center gap-1.5 text-[12.5px]", done ? "text-ink-2" : current ? "text-ink" : "text-ink-3")}>
+                {done ? <CheckCircle2 className="size-3.5 shrink-0 text-accent" aria-label="done" /> : <span className="num w-3.5 shrink-0 text-center text-[11px]">{i + 1}</span>}
+                <span className="truncate">{s.label}</span>
+              </span>
             </li>
           );
         })}

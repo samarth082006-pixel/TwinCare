@@ -4,6 +4,7 @@
 :root {
   color-scheme: dark;
   --bg: #0b1017;
+  --map-bg: #0d131b;
   --surface: #121821;
   --surface-2: #18202b;
   --surface-3: #1f2935;
@@ -17,7 +18,7 @@
   --accent-2: #6b8fd6;
 
   /* status (reserved: never used as a series colour; always paired with icon + label) */
-  --ok: #0aac23;
+  --ok: #2fae4e;
   --warn: #fbb315;
   --serious: #f18a59;
   --crit: #dc3c3d;
@@ -80,24 +81,19 @@ body {
   background: color-mix(in oklab, var(--accent) 35%, transparent);
 }
 
+/* Network map */
+.map-hit { outline: none; }
+.map-hit:focus-visible .map-mark,
+path.map-hit:focus-visible { stroke: var(--accent); stroke-width: 2.5; }
+text.map-hit:focus-visible { text-decoration: underline; }
+.zone-cell { transition: filter 120ms cubic-bezier(0.2, 0, 0, 1); }
+.zone-cell:hover { filter: brightness(1.22); }
+text.map-hit:hover tspan:first-child { text-decoration: underline; text-underline-offset: 2px; }
+
 /* Scrollbars that stay out of the way */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
-}
-
-/* React Flow, themed */
-.react-flow {
-  --xy-background-color: transparent;
-  --xy-edge-stroke: var(--line-strong);
-  --xy-controls-button-background-color: var(--surface-2);
-  --xy-controls-button-background-color-hover: var(--surface-3);
-  --xy-controls-button-color: var(--ink-2);
-  --xy-controls-button-border-color: var(--line);
-  --xy-attribution-background-color: transparent;
-}
-.react-flow__attribution {
-  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

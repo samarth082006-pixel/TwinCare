@@ -14,9 +14,9 @@ export function PageHeader({ title, description, actions, meta }: { title: strin
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0 max-w-3xl">
-        <h1 className="text-[22px] font-semibold tracking-tight text-ink">{title}</h1>
-        {description && <p className="mt-1 text-ink-2">{description}</p>}
-        {meta && <div className="mt-2 flex flex-wrap gap-2">{meta}</div>}
+        <h1 className="text-[24px] leading-8 font-medium tracking-[-0.01em] text-ink">{title}</h1>
+        {description && <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-ink-2">{description}</p>}
+        {meta && <div className="mt-3 flex flex-wrap gap-2">{meta}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -27,26 +27,26 @@ export function Card({ title, subtitle, actions, children, className, bodyClass,
   title?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClass?: string; id?: string;
 }) {
   return (
-    <section id={id} className={cx("rounded-lg border border-line bg-surface", className)}>
+    <section id={id} className={cx("rounded-xl border border-line bg-surface", className)}>
       {(title || actions) && (
-        <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
+        <div className="flex items-start justify-between gap-3 px-5 pt-4">
           <div className="min-w-0">
-            {title && <h2 className="text-[15px] font-semibold text-ink">{title}</h2>}
-            {subtitle && <p className="mt-0.5 text-[13px] text-ink-3">{subtitle}</p>}
+            {title && <h2 className="text-[14px] leading-6 font-medium text-ink">{title}</h2>}
+            {subtitle && <p className="mt-0.5 text-[13px] leading-snug text-ink-3">{subtitle}</p>}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
         </div>
       )}
-      <div className={cx("p-4", bodyClass)}>{children}</div>
+      <div className={cx(title || actions ? "px-5 pt-4 pb-5" : "p-5", bodyClass)}>{children}</div>
     </section>
   );
 }
 
 export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "crit" | "warn" | "ok" }) {
   return (
-    <div className="rounded-lg border border-line bg-surface px-4 py-3">
-      <div className="text-[13px] text-ink-3">{label}</div>
-      <div className={cx("num mt-1 text-[22px] font-medium", tone === "crit" ? "text-crit" : tone === "warn" ? "text-warn" : "text-ink")}>{value}</div>
+    <div className="rounded-xl border border-line bg-surface px-4 py-3.5">
+      <div className="text-[12.5px] text-ink-3">{label}</div>
+      <div className={cx("num mt-1 text-[22px] leading-7", tone === "crit" ? "text-crit" : tone === "warn" ? "text-warn" : "text-ink")}>{value}</div>
       {hint && <div className="mt-0.5 text-[12px] text-ink-3">{hint}</div>}
     </div>
   );
@@ -60,10 +60,10 @@ type BtnProps = {
 
 export function Button({ children, onClick, variant = "secondary", disabled, pending, type = "button", icon, size = "md", title, href }: BtnProps) {
   const cls = cx(
-    "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+    "inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
     size === "sm" ? "h-8 px-3 text-[13px]" : "h-9 px-3.5 text-[14px]",
     variant === "primary" && "bg-accent text-[var(--accent-ink)] hover:bg-[color-mix(in_oklab,var(--accent)_88%,white)]",
-    variant === "secondary" && "border border-line-strong bg-surface-2 text-ink hover:bg-surface-3",
+    variant === "secondary" && "border border-line bg-surface-2 text-ink hover:border-line-strong hover:bg-surface-3",
     variant === "ghost" && "text-ink-2 hover:bg-surface-2 hover:text-ink",
     variant === "danger" && "border border-[color-mix(in_oklab,var(--crit)_50%,transparent)] text-[#f08a8a] hover:bg-[color-mix(in_oklab,var(--crit)_12%,transparent)]",
   );
@@ -89,12 +89,12 @@ export function Button({ children, onClick, variant = "secondary", disabled, pen
 
 // ----------------------------------------------------------------- status
 const toneClass = {
-  ok: "text-[#53c556] border-[color-mix(in_oklab,var(--ok)_40%,transparent)] bg-[color-mix(in_oklab,var(--ok)_10%,transparent)]",
-  warn: "text-warn border-[color-mix(in_oklab,var(--warn)_40%,transparent)] bg-[color-mix(in_oklab,var(--warn)_10%,transparent)]",
-  serious: "text-serious border-[color-mix(in_oklab,var(--serious)_40%,transparent)] bg-[color-mix(in_oklab,var(--serious)_10%,transparent)]",
-  crit: "text-[#f07a7a] border-[color-mix(in_oklab,var(--crit)_45%,transparent)] bg-[color-mix(in_oklab,var(--crit)_12%,transparent)]",
-  info: "text-accent border-[color-mix(in_oklab,var(--accent)_40%,transparent)] bg-[color-mix(in_oklab,var(--accent)_10%,transparent)]",
-  neutral: "text-ink-2 border-line-strong bg-surface-2",
+  ok: "text-[#5cc874] border-[color-mix(in_oklab,var(--ok)_30%,transparent)] bg-[color-mix(in_oklab,var(--ok)_12%,transparent)]",
+  warn: "text-warn border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_11%,transparent)]",
+  serious: "text-serious border-[color-mix(in_oklab,var(--serious)_30%,transparent)] bg-[color-mix(in_oklab,var(--serious)_11%,transparent)]",
+  crit: "text-[#f07a7a] border-[color-mix(in_oklab,var(--crit)_35%,transparent)] bg-[color-mix(in_oklab,var(--crit)_13%,transparent)]",
+  info: "text-accent border-[color-mix(in_oklab,var(--accent)_30%,transparent)] bg-[color-mix(in_oklab,var(--accent)_11%,transparent)]",
+  neutral: "text-ink-2 border-line bg-surface-2",
 } as const;
 type Tone = keyof typeof toneClass;
 
@@ -119,7 +119,7 @@ function StatusIcon({ tone }: { tone: Tone }) {
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   const tone = STATUS_TONE[status] || "neutral";
   return (
-    <span className={cx("inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[12px] font-medium whitespace-nowrap", toneClass[tone])}>
+    <span className={cx("inline-flex h-6 items-center gap-1.5 rounded-md border-0 px-2 text-[12px] font-medium whitespace-nowrap", toneClass[tone])}>
       {status === "running" || status === "analysing" ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <StatusIcon tone={tone} />}
       {label || status.replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase())}
     </span>
@@ -127,7 +127,7 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
 }
 
 export function Tag({ children, tone = "neutral" }: { children: ReactNode; tone?: Tone }) {
-  return <span className={cx("inline-flex items-center rounded border px-1.5 py-0.5 text-[12px]", toneClass[tone])}>{children}</span>;
+  return <span className={cx("inline-flex h-6 items-center rounded-md border-0 px-1.5 text-[12px]", toneClass[tone])}>{children}</span>;
 }
 
 export function SwatchDot({ color }: { color: string }) {
@@ -145,7 +145,7 @@ export function Loading({ label = "Loading" }: { label?: string }) {
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-md border border-[color-mix(in_oklab,var(--crit)_40%,transparent)] bg-[color-mix(in_oklab,var(--crit)_8%,transparent)] px-3 py-2.5 text-[13px] text-[#f3a3a3]">
+    <div role="alert" className="flex items-start gap-3 rounded-lg border border-[color-mix(in_oklab,var(--crit)_40%,transparent)] bg-[color-mix(in_oklab,var(--crit)_8%,transparent)] px-3 py-2.5 text-[13px] text-[#f3a3a3]">
       <XCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
       <div className="flex-1">{message}</div>
       {onRetry && (
@@ -159,7 +159,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 
 export function Notice({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "ok" | "warn" }) {
   return (
-    <div className={cx("flex items-start gap-2 rounded-md border px-3 py-2.5 text-[13px]", toneClass[tone])}>
+    <div className={cx("flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-[13px]", toneClass[tone])}>
       {tone === "ok" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden /> : tone === "warn" ? <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden /> : <CircleDashed className="mt-0.5 size-4 shrink-0" aria-hidden />}
       <div className="flex-1 text-ink-2">{children}</div>
     </div>
@@ -168,7 +168,7 @@ export function Notice({ children, tone = "info" }: { children: ReactNode; tone?
 
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-start gap-2 rounded-md border border-dashed border-line-strong px-4 py-6">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-line-strong px-5 py-6">
       <div className="font-medium text-ink">{title}</div>
       {children && <div className="max-w-xl text-[13px] text-ink-3">{children}</div>}
       {action && <div className="mt-1">{action}</div>}
@@ -188,18 +188,18 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
   );
 }
 
-export const inputCls = "h-9 w-full rounded-md border border-line-strong bg-surface-2 px-3 text-[14px] text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none disabled:opacity-50";
+export const inputCls = "h-9 w-full rounded-lg border border-line bg-surface-2 transition-colors hover:border-line-strong px-3 text-[14px] text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none disabled:opacity-50";
 
 export function Toggle({ checked, onChange, label, id }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; id?: string }) {
   const gen = useId();
   const tid = id || gen;
   return (
-    <label htmlFor={tid} className="flex cursor-pointer items-center gap-2.5 text-[14px] text-ink-2">
+    <label htmlFor={tid} className="flex cursor-pointer items-center gap-2.5 text-[13.5px] text-ink-2 hover:text-ink">
       <button
         id={tid} type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}
-        className={cx("relative h-5 w-9 shrink-0 rounded-full border transition-colors", checked ? "border-accent bg-accent" : "border-line-strong bg-surface-3")}
+        className={cx("relative inline-block h-5 w-9 shrink-0 rounded-full border transition-colors", checked ? "border-accent bg-accent" : "border-line-strong bg-surface-3")}
       >
-        <span className={cx("absolute top-0.5 size-3.5 rounded-full bg-ink transition-transform", checked ? "translate-x-4 bg-[var(--accent-ink)]" : "translate-x-0.5")} />
+        <span aria-hidden className={cx("absolute top-[2px] left-[2px] block size-3.5 rounded-full transition-transform duration-150", checked ? "translate-x-4 bg-[var(--accent-ink)]" : "translate-x-0 bg-ink-2")} />
       </button>
       {label}
     </label>
@@ -208,11 +208,11 @@ export function Toggle({ checked, onChange, label, id }: { checked: boolean; onC
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-line-strong bg-surface-2 p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5">
       {options.map((o) => (
         <button
           key={o.value} role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
-          className={cx("rounded px-2.5 py-1 text-[13px] transition-colors", value === o.value ? "bg-surface-3 text-ink" : "text-ink-3 hover:text-ink")}
+          className={cx("rounded-md px-2.5 py-1 text-[13px] whitespace-nowrap transition-colors", value === o.value ? "bg-surface-3 text-ink shadow-[inset_0_0_0_1px_var(--line-strong)]" : "text-ink-3 hover:text-ink")}
         >
           {o.label}
         </button>
@@ -227,9 +227,9 @@ export function Table({ head, children, dense }: { head: ReactNode[]; children: 
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left text-[13px]">
         <thead>
-          <tr className="border-b border-line text-ink-3">
+          <tr className="border-b border-line text-[12.5px] text-ink-3">
             {head.map((h, i) => (
-              <th key={i} scope="col" className={cx("font-medium whitespace-nowrap", dense ? "px-2 py-1.5" : "px-3 py-2")}>{h}</th>
+              <th key={i} scope="col" className={cx("font-normal whitespace-nowrap", dense ? "px-2 py-1.5" : "px-3 py-2.5 first:pl-5 last:pr-5")}>{h}</th>
             ))}
           </tr>
         </thead>
@@ -240,7 +240,7 @@ export function Table({ head, children, dense }: { head: ReactNode[]; children: 
 }
 
 export function Td({ children, className, num }: { children: ReactNode; className?: string; num?: boolean }) {
-  return <td className={cx("px-3 py-2", num && "num text-right", className)}>{children}</td>;
+  return <td className={cx("px-3 py-2.5 first:pl-5 last:pr-5", num && "num text-right", className)}>{children}</td>;
 }
 
 // ----------------------------------------------------------------- overlays
@@ -262,7 +262,7 @@ export function Drawer({ open, onClose, title, children }: { open: boolean; onCl
           className="flex h-full w-full flex-col border-l border-line bg-surface outline-none"
         >
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
-            <div className="min-w-0 font-semibold text-ink">{title}</div>
+            <div className="min-w-0 font-medium text-ink">{title}</div>
             <button onClick={onClose} className="rounded p-1 text-ink-3 hover:bg-surface-2 hover:text-ink" aria-label="Close details">
               <X className="size-4" />
             </button>
@@ -292,9 +292,9 @@ export function ConfirmDialog({ open, title, body, confirmLabel, onConfirm, onCa
           <motion.div
             ref={ref} role="alertdialog" aria-modal aria-labelledby="confirm-title"
             initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 8, opacity: 0 }} transition={{ duration: 0.15 }}
-            className="w-full max-w-md rounded-lg border border-line bg-surface p-5"
+            className="w-full max-w-md rounded-xl border border-line bg-surface p-6"
           >
-            <h2 id="confirm-title" className="text-[16px] font-semibold">{title}</h2>
+            <h2 id="confirm-title" className="text-[16px] font-medium">{title}</h2>
             <div className="mt-2 text-[14px] text-ink-2">{body}</div>
             <div className="mt-5 flex justify-end gap-2">
               <button data-cancel onClick={onCancel} className="h-9 rounded-md border border-line-strong bg-surface-2 px-3.5 text-[14px] hover:bg-surface-3">Cancel</button>

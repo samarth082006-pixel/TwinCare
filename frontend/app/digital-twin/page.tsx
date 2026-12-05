@@ -4,7 +4,7 @@ import { Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Line, LineChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/charts";
-import { EntityKind, Filters, GraphLegend, NetworkGraph, Selection } from "@/components/network-graph";
+import { DEFAULT_FILTERS, EntityKind, Filters, GraphLegend, LinkKind, NetworkGraph, Selection } from "@/components/network-graph";
 import { Button, Card, ConfirmDialog, Drawer, Empty, ErrorState, inputCls, KV, Loading, PageHeader, Segmented, StatusBadge, Tag, Toggle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
@@ -12,7 +12,6 @@ import { useApi } from "@/lib/hooks";
 import { useTwin } from "@/lib/twin-context";
 import type { EventRec, NetworkView, Propagation, SeriesRow, Simulation } from "@/lib/types";
 
-const DEFAULT_FILTERS: Filters = { kinds: { hospital: true, zone: true, depot: true, ambulance: true }, status: "all", capacity: "all", disruptedOnly: false };
 
 export default function DigitalTwin() {
   const { overview, reloadOverview } = useTwin();
@@ -90,7 +89,7 @@ export default function DigitalTwin() {
         onConfirm={reset} onCancel={() => setConfirmReset(false)}
       />
 
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-3">
+      <div className="mb-4 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-surface px-5 py-4">
         <label className="flex min-w-72 flex-col gap-1 text-[13px] text-ink-3">
           State shown
           <select className={inputCls} value={chosen || "initial"} onChange={(e) => choose(e.target.value)}>
@@ -112,32 +111,41 @@ export default function DigitalTwin() {
         )}
       </div>
 
-      <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
-        <span className="text-ink-3">Show</span>
-        {(["hospital", "zone", "depot", "ambulance"] as EntityKind[]).map((k) => (
-          <Toggle key={k} checked={filters.kinds[k]} onChange={(val) => setKind(k, val)} label={k === "zone" ? "Zones" : `${k[0].toUpperCase()}${k.slice(1)}s`} />
-        ))}
-        <span className="h-5 w-px bg-line" />
-        <Segmented label="Operational status" value={filters.status} onChange={(s) => setFilters((f) => ({ ...f, status: s }))} options={[{ value: "all", label: "All statuses" }, { value: "problem", label: "Problems only" }]} />
-        <Segmented label="Capacity level" value={filters.capacity} onChange={(s) => setFilters((f) => ({ ...f, capacity: s }))} options={[{ value: "all", label: "Any capacity" }, { value: "high", label: "Occupancy ≥ 85%" }]} />
-        <Toggle checked={filters.disruptedOnly} onChange={(val) => setFilters((f) => ({ ...f, disruptedOnly: val }))} label="Active disruptions only" />
+      <div className="mb-3 flex flex-col gap-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <span className="w-14 text-ink-3">Show</span>
+          {(["hospital", "zone", "depot", "ambulance"] as EntityKind[]).map((k) => (
+            <Toggle key={k} checked={filters.kinds[k]} onChange={(val) => setKind(k, val)} label={k === "zone" ? "Zones" : `${k[0].toUpperCase()}${k.slice(1)}s`} />
+          ))}
+          <span className="h-5 w-px bg-line" />
+          {(["road", "referral", "supply"] as LinkKind[]).map((k) => (
+            <Toggle key={k} checked={filters.links[k]} onChange={(val) => setFilters((f) => ({ ...f, links: { ...f.links, [k]: val } }))} label={k === "road" ? "Roads" : k === "referral" ? "Referral links" : "Supply routes"} />
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="w-14 text-ink-3">Focus</span>
+          <Segmented label="Shade zones by" value={filters.shade} onChange={(v) => setFilters((f) => ({ ...f, shade: v }))} options={[{ value: "pressure", label: "Shade by pressure" }, { value: "vulnerability", label: "Shade by vulnerability" }]} />
+          <Segmented label="Operational status" value={filters.status} onChange={(v) => setFilters((f) => ({ ...f, status: v }))} options={[{ value: "all", label: "All statuses" }, { value: "problem", label: "Problems only" }]} />
+          <Segmented label="Capacity level" value={filters.capacity} onChange={(v) => setFilters((f) => ({ ...f, capacity: v }))} options={[{ value: "all", label: "Any capacity" }, { value: "high", label: "Occupancy ≥ 85%" }]} />
+          <Toggle checked={filters.disruptedOnly} onChange={(val) => setFilters((f) => ({ ...f, disruptedOnly: val }))} label="Active disruptions only" />
+        </div>
       </div>
 
       {view.error && !v ? <ErrorState message={view.error} onRetry={view.reload} /> : !v ? <Loading label="Loading network" /> : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_380px]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_380px]">
           <div className="min-w-0">
-            <NetworkGraph view={v} selection={selection} onSelect={setSelection} filters={filters} />
-            <div className="mt-3 rounded-lg border border-line bg-surface p-3"><GraphLegend /></div>
+            <NetworkGraph view={v} selection={selection} onSelect={setSelection} filters={filters} height={660} />
+            <div className="mt-3 px-1"><GraphLegend shade={filters.shade} /></div>
           </div>
-          <div className="h-[620px] overflow-hidden rounded-lg border border-line">
+          <div className="h-[660px] overflow-hidden rounded-xl border border-line">
             {selection ? (
               <Drawer open title={entityTitle(v, selection)} onClose={() => setSelection(null)}>
                 <EntityDetail view={v} sel={selection} simId={chosen} hour={shownHour} />
               </Drawer>
             ) : (
-              <div className="h-full overflow-y-auto bg-surface p-4">
-                <h2 className="text-[15px] font-semibold">Network summary</h2>
-                <p className="mt-1 text-[13px] text-ink-3">{chosen ? `${meta?.scenario_name || "Simulation"} · ${STRATEGY_LABEL[meta?.strategy || ""] || ""} · hour ${v.hour}` : "Before any disruption."} Select an entity on the graph for details.</p>
+              <div className="h-full overflow-y-auto bg-surface p-5">
+                <h2 className="text-[14px] font-medium">Network summary</h2>
+                <p className="mt-1 text-[13px] text-ink-3">{chosen ? `${meta?.scenario_name || "Simulation"} · ${STRATEGY_LABEL[meta?.strategy || ""] || ""} · hour ${v.hour}.` : "Before any disruption."} Select a zone, hospital or depot on the map for details.</p>
                 <div className="mt-4"><KV rows={[
                   ["Usable beds", fmt(v.summary.total_beds, 0)], ["Occupied", fmt(v.summary.occupied_beds, 0)], ["Available", fmt(v.summary.available_beds, 0)],
                   ["Ambulances busy", `${v.summary.active_ambulances} / ${v.summary.ambulances}`], ["Demand rate", `${fmt(v.summary.demand_rate, 1)} /h`],

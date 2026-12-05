@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity, Bell, BookOpen, Bot, ChevronsLeft, ChevronsRight, FileText, FlaskConical, Info, LayoutDashboard, Network,
-  Settings, Shield, SlidersHorizontal, Swords, UserRound,
+  Settings, SlidersHorizontal, Swords, UserRound,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -12,15 +12,21 @@ import { STRATEGY_LABEL } from "@/lib/format";
 import { useTwin } from "@/lib/twin-context";
 import { cx, StatusBadge } from "./ui";
 
-const PRIMARY = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/digital-twin", label: "Digital Twin", icon: Network },
-  { href: "/scenarios", label: "Scenario Laboratory", icon: SlidersHorizontal },
-  { href: "/agents", label: "Agent Command Centre", icon: Bot },
-  { href: "/adversarial-arena", label: "Adversarial Arena", icon: Swords },
-  { href: "/optimisation", label: "Optimisation", icon: Activity },
-  { href: "/experiments", label: "Experiment Studio", icon: FlaskConical },
-  { href: "/reports", label: "Resilience Reports", icon: FileText },
+const GROUPS = [
+  { label: "Twin", items: [
+    { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+    { href: "/digital-twin", label: "Digital Twin", icon: Network },
+  ] },
+  { label: "Run", items: [
+    { href: "/scenarios", label: "Scenario Laboratory", icon: SlidersHorizontal },
+    { href: "/agents", label: "Agent Command Centre", icon: Bot },
+    { href: "/adversarial-arena", label: "Adversarial Arena", icon: Swords },
+    { href: "/optimisation", label: "Optimisation", icon: Activity },
+  ] },
+  { label: "Evidence", items: [
+    { href: "/experiments", label: "Experiment Studio", icon: FlaskConical },
+    { href: "/reports", label: "Resilience Reports", icon: FileText },
+  ] },
 ];
 const SECONDARY = [
   { href: "/docs", label: "Documentation", icon: BookOpen },
@@ -28,13 +34,25 @@ const SECONDARY = [
   { href: "/about", label: "About TWINCARE", icon: Info },
 ];
 
+/** The mark: a hospital marker inside its occupancy ring, as drawn on the map. */
+export function Mark({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="shrink-0">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="var(--surface-3)" strokeWidth="3" />
+      <path d="M12 3a9 9 0 1 1-8.56 11.78" fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round" />
+      <path d="M8.5 12h7M12 8.5v7" stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function NavLink({ href, label, icon: Icon, collapsed, active }: { href: string; label: string; icon: typeof Activity; collapsed: boolean; active: boolean }) {
   return (
     <Link
       href={href} aria-current={active ? "page" : undefined} title={collapsed ? label : undefined}
       className={cx(
-        "group flex h-9 items-center gap-3 rounded-md px-2.5 text-[14px] transition-colors",
-        active ? "bg-surface-3 text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
+        "group relative flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors",
+        active ? "bg-surface-2 text-ink shadow-[inset_0_0_0_1px_var(--line)]" : "text-ink-2 hover:bg-surface-2/60 hover:text-ink",
+        collapsed && "justify-center px-0",
       )}
     >
       <Icon className={cx("size-4 shrink-0", active ? "text-accent" : "text-ink-3 group-hover:text-ink-2")} aria-hidden />
@@ -48,24 +66,30 @@ function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   return (
-    <nav aria-label="Primary" className={cx("no-print sticky top-0 flex h-screen shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200", collapsed ? "w-[60px]" : "w-[232px]")}>
-      <div className="flex h-14 items-center gap-2.5 border-b border-line px-3.5">
-        <Shield className="size-5 shrink-0 text-accent" aria-hidden />
+    <nav aria-label="Primary" className={cx("no-print sticky top-0 flex h-screen shrink-0 flex-col border-r border-line bg-[var(--map-bg)] transition-[width] duration-200", collapsed ? "w-[64px]" : "w-[244px]")}>
+      <div className={cx("flex h-14 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
+        <Mark />
         {!collapsed && (
           <div className="leading-tight">
-            <div className="text-[15px] font-semibold tracking-wide">TWINCARE</div>
-            <div className="text-[11px] text-ink-3">Resilience intelligence</div>
+            <div className="text-[14px] font-medium tracking-[0.06em] text-ink">TWINCARE</div>
+            <div className="text-[11.5px] text-ink-3">Resilience intelligence</div>
           </div>
         )}
       </div>
-      <div className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2">
-        {PRIMARY.map((n) => <NavLink key={n.href} {...n} collapsed={collapsed} active={isActive(n.href)} />)}
-        <div className="my-2 border-t border-line" />
-        {SECONDARY.map((n) => <NavLink key={n.href} {...n} collapsed={collapsed} active={isActive(n.href)} />)}
+      <div className="flex flex-1 flex-col overflow-y-auto px-3 pb-3">
+        {GROUPS.map((g) => (
+          <div key={g.label} className="mt-4 flex flex-col gap-0.5 first:mt-2">
+            {!collapsed && <div className="mb-1 px-2.5 text-[11.5px] text-ink-3">{g.label}</div>}
+            {g.items.map((n) => <NavLink key={n.href} {...n} collapsed={collapsed} active={isActive(n.href)} />)}
+          </div>
+        ))}
+        <div className="mt-auto flex flex-col gap-0.5 pt-4">
+          {SECONDARY.map((n) => <NavLink key={n.href} {...n} collapsed={collapsed} active={isActive(n.href)} />)}
+        </div>
       </div>
       <button
         onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
-        className="flex h-10 items-center gap-2 border-t border-line px-4 text-[13px] text-ink-3 hover:text-ink"
+        className={cx("flex h-11 items-center gap-2 border-t border-line px-5 text-[13px] text-ink-3 transition-colors hover:text-ink", collapsed && "justify-center px-0")}
       >
         {collapsed ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" /> Collapse</>}
       </button>
@@ -93,18 +117,18 @@ function Notifications() {
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={`Notifications: ${alerts.length} alerts`}
-        className="relative flex size-9 items-center justify-center rounded-md text-ink-2 hover:bg-surface-2 hover:text-ink"
+        className="relative flex size-9 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
       >
         <Bell className="size-4" aria-hidden />
         {alerts.length > 0 && (
-          <span className="num absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-crit px-1 text-[10px] leading-4 text-white">{alerts.length}</span>
+          <span className="num absolute top-0.5 right-0.5 min-w-4 rounded-full bg-crit px-1 text-[10px] leading-4 text-white">{alerts.length}</span>
         )}
       </button>
       <AnimatePresence>
         {open && (
           <motion.div
             initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}
-            className="absolute right-0 z-40 mt-2 w-96 rounded-lg border border-line bg-surface p-2 shadow-xl shadow-black/40"
+            className="absolute right-0 z-40 mt-2 w-96 rounded-xl border border-line bg-surface p-2 shadow-xl shadow-black/40"
           >
             <div className="px-2 py-1.5 text-[13px] font-medium text-ink-2">Alerts from the active network state</div>
             {alerts.length === 0 ? (
@@ -132,7 +156,7 @@ function TopBar() {
   const running = overview?.running_simulations || [];
   const backend = healthError ? "offline" : health ? health.status : "connecting";
   return (
-    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-[color-mix(in_oklab,var(--bg)_92%,transparent)] px-6 backdrop-blur">
+    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-[color-mix(in_oklab,var(--bg)_94%,transparent)] px-8 backdrop-blur">
       <div className="flex min-w-0 items-center gap-2 text-[13px]">
         <span className="whitespace-nowrap text-ink-3">Workspace</span>
         <span className="truncate font-medium text-ink">Synthetic regional network</span>
@@ -156,7 +180,7 @@ function TopBar() {
           label={backend === "ok" ? "Backend connected" : backend === "offline" ? "Backend offline" : backend === "connecting" ? "Connecting" : "Backend degraded"}
         />
         <Notifications />
-        <div className="flex items-center gap-2 rounded-md border border-line px-2 py-1 text-[13px] text-ink-2" title="Demonstrator identity (no authentication in this prototype)">
+        <div className="flex items-center gap-2 pl-1 text-[13px] text-ink-3" title="Demonstrator identity (no authentication in this prototype)">
           <UserRound className="size-4 text-ink-3" aria-hidden /> Demonstrator
         </div>
       </div>
@@ -172,10 +196,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <motion.main id="main" key={pathname} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="print-full mx-auto w-full max-w-[1480px] flex-1 px-6 py-6">
+        <motion.main id="main" key={pathname} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="print-full mx-auto w-full max-w-[1520px] flex-1 px-8 pt-8 pb-10">
           {children}
         </motion.main>
-        <footer className="no-print border-t border-line px-6 py-3 text-[12px] text-ink-3">
+        <footer className="no-print border-t border-line px-8 py-3 text-[12px] text-ink-3">
           Research prototype. All entities and data are synthetic. Not a clinical or operational decision system.
         </footer>
       </div>

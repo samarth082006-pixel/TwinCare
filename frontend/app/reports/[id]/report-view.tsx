@@ -28,10 +28,10 @@ export default function ReportView() {
       </div>
       <header className="mb-6 border-b border-line pb-4">
         <div className="mb-2 flex flex-wrap gap-2"><Tag>{r.kind === "experiment" ? "Experiment report" : "Adversarial Arena report"}</Tag><Tag tone="info">Synthetic data</Tag></div>
-        <h1 className="text-[24px] font-semibold tracking-tight">{r.title}</h1>
+        <h1 className="text-[24px] font-medium tracking-[-0.01em]">{r.title}</h1>
         <p className="mt-1 text-[13px] text-ink-3">Report {r.id} · generated {when(r.generated_at)} · source {r.source_id}</p>
       </header>
-      <nav className="no-print mb-6 rounded-lg border border-line bg-surface p-3" aria-label="Report sections">
+      <nav className="no-print mb-6 rounded-xl border border-line bg-surface p-3" aria-label="Report sections">
         <ol className="grid grid-cols-1 gap-x-6 gap-y-1 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
           {r.sections.map((s) => <li key={s.key}><a href={`#${s.key}`} className="text-ink-2 hover:text-accent">{s.title}</a></li>)}
         </ol>
@@ -46,7 +46,7 @@ export default function ReportView() {
 function Section({ s }: { s: ReportSection }) {
   return (
     <section id={s.key} className="scroll-mt-20 break-inside-avoid-page">
-      <h2 className="mb-2 text-[17px] font-semibold text-ink">{s.title}</h2>
+      <h2 className="mb-2 text-[17px] font-medium text-ink">{s.title}</h2>
       {s.text && <p className="mb-3 text-[14px] leading-relaxed text-ink-2">{s.text}</p>}
       {s.findings && s.findings.length > 0 && (
         <ul className="mb-3 list-disc space-y-1 pl-5 text-[14px] text-ink-2">{s.findings.map((f, i) => <li key={i}>{f.text}</li>)}</ul>
@@ -67,7 +67,7 @@ function SectionData({ s }: { s: ReportSection }) {
     const rows = (d as { table: MetricRow[] }).table;
     const conds = Object.keys(rows[0] || {}).filter((k) => !["metric", "label", "unit", "better"].includes(k));
     return (
-      <div className="rounded-lg border border-line bg-surface">
+      <div className="rounded-xl border border-line bg-surface">
         <Table head={["Metric", ...conds.map((c) => <span key={c} className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full" style={{ background: STRATEGY_COLOR[c] }} aria-hidden />{c.replace("_", " ")}</span>)]} dense>
           {rows.map((row) => (
             <tr key={row.metric}>
@@ -86,7 +86,7 @@ function SectionData({ s }: { s: ReportSection }) {
   if (s.key === "comparison" && d && !Array.isArray(d) && Array.isArray((d as { rows?: unknown }).rows)) {
     const rows = (d as { rows: { metric: string; attack: number | null; defended: number | null; difference: number | null }[]; note?: string });
     return (
-      <div className="rounded-lg border border-line bg-surface">
+      <div className="rounded-xl border border-line bg-surface">
         <Table head={["Metric", "Attack", "Defended", "Difference"]} dense>
           {rows.rows.map((c) => (
             <tr key={c.metric}><Td>{c.metric.replace(/_/g, " ")}</Td><Td num>{metric(c.metric, c.attack)}</Td><Td num>{metric(c.metric, c.defended)}</Td>
@@ -103,7 +103,7 @@ function SectionData({ s }: { s: ReportSection }) {
   if (s.key === "disruptions" && Array.isArray(d)) {
     if (!d.length) return <p className="text-[13px] text-ink-3">No disruptions (control scenario).</p>;
     return (
-      <div className="rounded-lg border border-line bg-surface">
+      <div className="rounded-xl border border-line bg-surface">
         <Table head={["Disruption", "Targets", "Window", "Intensity", "Effect"]} dense>
           {(d as { type: string; targets: string[]; start_hour: number; duration_hours: number; severity: number | null; demand_multiplier: number | null; effect: string }[]).map((e, i) => (
             <tr key={i}><Td>{e.type}</Td><Td>{e.targets.join(", ")}</Td><Td num>{e.start_hour}–{e.start_hour + e.duration_hours} h</Td>
@@ -124,5 +124,5 @@ function SectionData({ s }: { s: ReportSection }) {
       </div>
     );
   }
-  return <div className="rounded-lg border border-line bg-surface p-3 text-[13px]"><DataView value={d} /></div>;
+  return <div className="rounded-xl border border-line bg-surface p-3 text-[13px]"><DataView value={d} /></div>;
 }
