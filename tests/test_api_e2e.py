@@ -134,6 +134,7 @@ def test_red_blue_exercise_flow():
         assert c.get(f"/api/exercises/{ex['id']}").status_code == 404
         assert all(c.get(f"/api/simulations/{s}").status_code == 404 for s in sims)
         assert c.get(f"/api/reports/{rep['id']}").status_code == 404
+        assert c.get("/api/overview").json()["view"]["simulation_id"] not in sims
 
 
 def test_error_format():

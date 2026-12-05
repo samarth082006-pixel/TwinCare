@@ -209,12 +209,14 @@ def delete_scenario(scenario_id: str, include_runs: bool = Query(False, descript
             if repo.get("simulation_data", sim["id"]):
                 drop("simulation_data", sim["id"])
             drop("simulations", sim["id"])
-            if sim["id"] == active:
-                twin.set_active(None)
         for doc, coll in [(a, "arena_runs") for a in arenas] + [(e, "experiments") for e in exps]:
             for d in repo.list("reports", ref=doc["id"], limit=500):
                 drop("reports", d["id"])
             drop(coll, doc["id"])
+        if active and any(sim["id"] == active for sim in sims):
+            # Show the latest remaining finished run instead of an empty twin
+            rest = [x for x in repo.list("simulations", limit=200) if x.get("status") == "completed"]
+            twin.set_active(rest[0]["id"] if rest else None)
     repo.delete("scenarios", scenario_id)
     return {"deleted": scenario_id, "removed": removed}
 
