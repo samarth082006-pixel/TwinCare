@@ -56,9 +56,13 @@ test("red team finds problems, blue team fixes are chosen and tested", async ({ 
 
   await page.goto("/scenarios");
   await page.getByRole("row", { name: new RegExp(name) }).getByRole("button", { name: "Red / Blue exercise" }).click();
-  await expect(page).toHaveURL(/exercise=/);
-  await expect(page.getByText("Red Team: what went wrong")).toBeVisible({ timeout: 150_000 });
-  await expect(page.getByText("Waiting for your choice").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveURL(/\/mission\?exercise=/);
+  // The night replays first; skip to the Red Team once the run is recorded
+  await expect(page.getByRole("button", { name: "See what the Red Team found" })).toBeVisible({ timeout: 150_000 });
+  await page.getByRole("button", { name: "See what the Red Team found" }).click();
+  await expect(page.getByRole("heading", { name: /The Red Team found \d+ problems/ })).toBeVisible();
+  await page.getByRole("button", { name: "Bring in the Blue Team" }).click();
+  await expect(page.getByRole("heading", { name: /The Blue Team has \d+ fix/ })).toBeVisible();
 
   // Keep only the first Blue Team fix
   const fixes = page.getByRole("checkbox");
@@ -66,10 +70,9 @@ test("red team finds problems, blue team fixes are chosen and tested", async ({ 
   expect(n).toBeGreaterThan(0);
   for (let i = 1; i < n; i++) await fixes.nth(i).click();
   await page.getByRole("button", { name: "Test 1 fix" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Run the test" }).click();
 
-  await expect(page.getByRole("heading", { name: "Before and after" })).toBeVisible({ timeout: 180_000 });
-  await expect(page.getByText("1 of " + n + " fixes were tested")).toBeVisible();
+  await expect(page.getByText("patients who could not get a bed")).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByText("Same night, same random events, 1 Blue Team fix")).toBeVisible();
   await expect(page.getByText(/Problems solved/)).toBeVisible();
 });
 

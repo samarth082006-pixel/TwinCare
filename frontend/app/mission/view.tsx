@@ -1,0 +1,575 @@
+"use client";
+
+/* Mission: one emergency, told in five full-screen steps.
+   1 choose what hits the city · 2 watch it hit · 3 Red Team findings · 4 Blue Team fixes · 5 before and after.
+   Every number comes from the recorded runs; the story only decides the order they are shown in. */
+
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { ArrowLeft, ArrowRight, Check, FastForward, FileText, RotateCcw, ShieldCheck, Swords } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { CountUp, Ring } from "@/components/animated";
+import { DEFAULT_FILTERS } from "@/components/network-graph";
+import { DualReplay } from "@/components/simulator";
+import { TwinMap } from "@/components/twin-map";
+import { Button, cx, ErrorState, inputCls, Progress } from "@/components/ui";
+import { api, errorText } from "@/lib/api";
+import { metric } from "@/lib/format";
+import { useApi, useJobStream } from "@/lib/hooks";
+import { clock as fmtClock } from "@/lib/playback";
+import { useToast } from "@/lib/toast";
+import { useTwin } from "@/lib/twin-context";
+import type { Exercise, Fix, NetworkView, Problem, Scenario, Template } from "@/lib/types";
+import { useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
+
+const STEPS = ["Choose", "The night", "Red Team", "Blue Team", "Results"];
+
+const SEVERITY: Record<Problem["severity"], { label: string; bar: string; ink: string }> = {
+  critical: { label: "Critical", bar: "bg-crit", ink: "text-crit-ink" },
+  serious: { label: "Serious", bar: "bg-serious", ink: "text-serious" },
+  warning: { label: "Warning", bar: "bg-warn", ink: "text-warn-ink" },
+};
+const OUTCOME: Record<NonNullable<Problem["outcome"]>, { label: string; ink: string }> = {
+  solved: { label: "Solved", ink: "text-ok-ink" },
+  reduced: { label: "Reduced", ink: "text-accent" },
+  unchanged: { label: "Unchanged", ink: "text-ink-2" },
+  worse: { label: "Worse", ink: "text-crit-ink" },
+  external: { label: "Caused by the emergency", ink: "text-ink-3" },
+};
+const COMPARE: { key: string; label: string }[] = [
+  { key: "unmet_fraction", label: "Share of patients not admitted" },
+  { key: "avg_wait_hours", label: "Average wait for a bed" },
+  { key: "overload_hours", label: "Hospital-hours over safe capacity" },
+  { key: "shortage_hours", label: "Hospital-hours short of supplies" },
+  { key: "access_disparity", label: "Gap between best- and worst-served areas" },
+  { key: "cascade_max_depth", label: "Longest chain of knock-on failures" },
+];
+
+function measure(p: Problem, v: number | undefined) {
+  if (v === undefined || v === null) return "–";
+  if (p.kind === "zone_unmet_share") return `${(v * 100).toFixed(1)}%`;
+  if (p.kind === "zone_no_ambulance") return `${v} calls`;
+  if (p.kind === "cascade_depth") return `${v} steps`;
+  return `${v} h`;
+}
+
+// ----------------------------------------------------------------- shell of the story
+export default function Mission() {
+  const params = useSearchParams();
+  const id = params.get("exercise");
+  return id ? <Running key={id} id={id} /> : <Choose />;
+}
+
+function Stage({ step, children, back }: { step: number; children: ReactNode; back?: () => void }) {
+  return (
+    <div className="relative flex min-h-[calc(100dvh-3.5rem)] flex-col">
+      <div className="relative z-20 flex items-center gap-4 px-6 pt-5 lg:px-10">
+        {back ? <button onClick={back} className="flex items-center gap-1.5 text-[13px] text-ink-2 hover:text-ink"><ArrowLeft className="size-4" />Back</button> : <span className="w-12" />}
+        <ol className="mx-auto flex items-center gap-2" aria-label="Mission steps">
+          {STEPS.map((s, i) => (
+            <li key={s} className="flex items-center gap-2" aria-current={i === step ? "step" : undefined}>
+              <span className={cx("flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] transition-colors",
+                i === step ? "bg-ink text-bg" : i < step ? "text-ink-2" : "text-ink-3")}>
+                {i < step ? <Check className="size-3.5" aria-label="done" /> : <span className="num">{i + 1}</span>}
+                <span className={i === step ? "" : "max-md:hidden"}>{s}</span>
+              </span>
+              {i < STEPS.length - 1 && <span className={cx("h-px w-6 max-md:w-3", i < step ? "bg-ink-3" : "bg-line-strong")} />}
+            </li>
+          ))}
+        </ol>
+        <span className="w-12" />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Headline({ children, className }: { children: ReactNode; className?: string }) {
+  return <h1 className={cx("display text-[76px] text-ink max-lg:text-[56px] max-md:text-[42px]", className)}>{children}</h1>;
+}
+
+// ----------------------------------------------------------------- 1. choose
+function Choose() {
+  const router = useRouter();
+  const { toast } = useToast();
+  const meta = useApi<{ templates: Template[] }>("/api/scenarios/templates");
+  const mine = useApi<Scenario[]>("/api/scenarios");
+  const net = useApi<NetworkView>("/api/network?view=initial");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [own, setOwn] = useState("");
+  const [rtJob, setRtJob] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = async (scenarioId: string) => {
+    const r = await api.post<{ id: string }>("/api/exercises", { scenario_id: scenarioId });
+    router.replace(`/mission?exercise=${r.id}`);
+  };
+  const fromTemplate = async (t: Template) => {
+    setBusy(t.key);
+    setError(null);
+    try {
+      const sc = await api.post<Scenario>("/api/scenarios", { name: `${t.name} mission`, description: t.description, category: t.category, disruption_events: t.disruption_events, simulation_duration: 72 });
+      if (!sc.validation?.valid) throw new Error(sc.validation?.errors[0] || "This emergency could not be set up.");
+      await start(sc.id);
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(null);
+    }
+  };
+  const fromOwn = async () => {
+    setBusy("own");
+    try { await start(own); } catch (e) { setError(errorText(e)); setBusy(null); }
+  };
+  const redTeam = async () => {
+    setBusy("red");
+    setError(null);
+    try {
+      const r = await api.post<{ job_id: string }>("/api/exercises/red-team", { random_seed: Math.floor(Math.random() * 100000) });
+      setRtJob(r.job_id);
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(null);
+    }
+  };
+  const rt = useJobStream<{ progress?: number; stage?: string }>(rtJob ? `/api/jobs/${rtJob}/stream` : null, async () => {
+    if (!rtJob) return;
+    try {
+      const j = await api.get<{ status: string; scenario_id?: string }>(`/api/jobs/${rtJob}`);
+      if (j.status !== "completed" || !j.scenario_id) throw new Error("The Red Team could not design an emergency. Try again.");
+      await start(j.scenario_id);
+    } catch (e) {
+      toast({ tone: "error", title: "Red Team search failed", body: errorText(e) });
+      setError(errorText(e));
+      setBusy(null);
+    }
+    setRtJob(null);
+  });
+
+  const templates = (meta.data?.templates || []).filter((t) => t.disruption_events.length > 0);
+  const ready = (mine.data || []).filter((s) => s.validation?.valid);
+
+  return (
+    <Stage step={0}>
+      <div className="pointer-events-none absolute inset-0 opacity-50">
+        {net.data && <TwinMap view={net.data} filters={DEFAULT_FILTERS} compact pitch={50} className="absolute! inset-0 h-full w-full" />}
+        <div className="absolute inset-0 bg-[rgb(13_21_36/0.72)]" />
+      </div>
+      <div className="relative z-10 mx-auto w-full max-w-[1200px] flex-1 px-6 pt-16 pb-16 lg:px-10">
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.2, 0, 0, 1] }}>
+          <Headline className="max-w-[900px]">What hits Bengaluru tonight?</Headline>
+          <p className="mt-5 max-w-[620px] text-[17px] leading-relaxed text-ink-2">
+            Pick an emergency. The city lives through it first. Then the Red Team finds what went wrong, and the Blue Team tries to fix it.
+          </p>
+        </motion.div>
+
+        {error && <div className="mt-6 max-w-2xl"><ErrorState message={error} /></div>}
+
+        <motion.div className="mt-12 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3"
+          initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.06, delayChildren: 0.25 } } }}>
+          <motion.button variants={{ h: { opacity: 0, y: 12 }, s: { opacity: 1, y: 0 } }} onClick={redTeam} disabled={!!busy}
+            className="group relative flex min-h-[188px] flex-col justify-between overflow-hidden rounded-3xl border border-[color-mix(in_oklab,var(--crit)_45%,var(--line))] bg-[color-mix(in_oklab,var(--crit)_12%,var(--surface))] p-6 text-left transition-colors hover:border-crit disabled:opacity-60 md:col-span-2 lg:col-span-1 lg:row-span-2">
+            <Swords className="size-8 text-crit-ink" aria-hidden />
+            <div>
+              <div className="display text-[40px] text-ink">Let the Red Team design the worst night</div>
+              <p className="mt-3 text-[14px] text-ink-2">It tries several combined emergencies on the city and keeps the one that does the most harm.</p>
+              {busy === "red" && <div className="mt-4"><Progress value={rt?.progress || 0.04} label="Red Team search" /><p className="mt-1.5 text-[12.5px] text-ink-2">{rt?.stage || "Starting the search"}</p></div>}
+            </div>
+          </motion.button>
+          {templates.map((t) => (
+            <motion.button key={t.key} variants={{ h: { opacity: 0, y: 12 }, s: { opacity: 1, y: 0 } }} onClick={() => fromTemplate(t)} disabled={!!busy}
+              className="group flex min-h-[188px] flex-col justify-between rounded-3xl border border-line bg-[rgb(19_30_49/0.86)] p-6 text-left backdrop-blur transition-colors hover:border-line-strong hover:bg-surface-2 disabled:opacity-60">
+              <div className="flex items-start justify-between gap-3">
+                <div className="display text-[30px] text-ink">{t.name}</div>
+                <ArrowRight className="mt-1 size-5 shrink-0 text-ink-3 transition-transform group-hover:translate-x-1 group-hover:text-ink" aria-hidden />
+              </div>
+              <div>
+                <p className="line-clamp-3 text-[13.5px] text-ink-2">{t.description}</p>
+                <p className="mt-3 text-[12.5px] text-ink-3">{busy === t.key ? "Starting…" : `${t.disruption_events.length} disruption${t.disruption_events.length === 1 ? "" : "s"}`}</p>
+              </div>
+            </motion.button>
+          ))}
+        </motion.div>
+
+        {ready.length > 0 && (
+          <div className="mt-8 flex max-w-2xl flex-wrap items-end gap-3">
+            <label className="flex min-w-64 flex-1 flex-col gap-1.5 text-[13px] text-ink-2">
+              Or use one of your scenarios
+              <select className={inputCls} value={own} onChange={(e) => setOwn(e.target.value)}>
+                <option value="">Choose a scenario…</option>
+                {ready.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+            <Button variant="primary" disabled={!own || !!busy} pending={busy === "own"} onClick={fromOwn} icon={<ArrowRight className="size-4" />}>Start the mission</Button>
+          </div>
+        )}
+      </div>
+    </Stage>
+  );
+}
+
+// ----------------------------------------------------------------- 2–5 once the exercise exists
+function Running({ id }: { id: string }) {
+  const router = useRouter();
+  const { reloadOverview } = useTwin();
+  const res = useApi<Exercise>(`/api/exercises/${id}`, 1500);
+  const ex = res.data && res.data.id === id ? res.data : null;
+  const [view, setView] = useState<number | null>(null);
+
+  const settled = !!ex && ex.status !== "running";
+  useEffect(() => { if (settled) reloadOverview(); }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (res.error && !ex) return <Stage step={1}><div className="mx-auto mt-24 w-full max-w-xl px-6"><ErrorState message={res.error} onRetry={res.reload} /></div></Stage>;
+  if (!ex) return <Stage step={1}><Waiting title="Loading the mission" /></Stage>;
+
+  const tested = !!ex.defended_simulation_id && ex.status === "completed";
+  const testing = ex.status === "running" && !!ex.chosen_fixes;
+  // The furthest step the data allows; the person can step back through earlier ones.
+  const furthest = tested ? 4 : testing ? 3 : ex.attack_simulation_id && ex.status !== "running" ? 3 : 1;
+  const step = Math.min(view ?? (tested ? 4 : testing ? 3 : 1), furthest);
+  const go = (s: number) => { setView(s); window.scrollTo({ top: 0 }); };
+  const back = step > 1 ? () => go(step - 1) : () => router.push("/mission");
+
+  if (ex.status === "failed") {
+    return (
+      <Stage step={step} back={() => router.push("/mission")}>
+        <div className="mx-auto mt-24 w-full max-w-2xl px-6">
+          <Headline className="text-[56px]">The mission stopped.</Headline>
+          <div className="mt-6"><ErrorState message={ex.error || "The run failed."} /></div>
+          <div className="mt-6"><Button variant="primary" href="/mission" icon={<RotateCcw className="size-4" />}>Start a new mission</Button></div>
+        </div>
+      </Stage>
+    );
+  }
+
+  return (
+    <Stage step={step} back={back}>
+      <AnimatePresence mode="wait">
+        <motion.div key={step + (testing ? "t" : "")} className="flex flex-1 flex-col" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
+          {step === 1 && <TheNight ex={ex} onNext={() => go(2)} />}
+          {step === 2 && <RedTeam ex={ex} onNext={() => go(3)} />}
+          {step === 3 && (testing ? <Waiting title="Re-running the same night with your fixes" detail={ex.steps.at(-1)?.detail} /> : <BlueTeam ex={ex} onTested={() => { setView(null); res.reload(); }} />)}
+          {step === 4 && <Results ex={ex} />}
+        </motion.div>
+      </AnimatePresence>
+    </Stage>
+  );
+}
+
+function Waiting({ title, detail }: { title: string; detail?: string }) {
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-6 pb-24">
+      <Headline className="text-[56px]">{title}</Headline>
+      <div className="mt-8"><Progress value={0.5} label={title} /></div>
+      {detail && <p className="mt-3 text-[14px] text-ink-2">{detail}</p>}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- 2. the night
+function TheNight({ ex, onNext }: { ex: Exercise; onNext: () => void }) {
+  const net = useApi<NetworkView>(ex.attack_simulation_id ? null : "/api/network?view=initial");
+  if (!ex.attack_simulation_id || ex.status === "running") {
+    return (
+      <div className="relative flex flex-1 flex-col">
+        <div className="pointer-events-none absolute inset-0 opacity-60">
+          {net.data && <TwinMap view={net.data} filters={DEFAULT_FILTERS} compact pitch={50} className="absolute! inset-0 h-full w-full" />}
+          <div className="absolute inset-0 bg-[rgb(13_21_36/0.6)]" />
+        </div>
+        <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-6 pb-24">
+          <p className="text-[15px] text-ink-2">{ex.scenario_name}</p>
+          <Headline className="mt-3">The emergency is unfolding.</Headline>
+          <div className="mt-8"><Progress value={ex.steps.some((s) => s.step === "agent_analysis") ? 0.8 : 0.35} label="Running the night" /></div>
+          <p className="mt-3 text-[14px] text-ink-2">{ex.steps.at(-1)?.detail || "Starting"}</p>
+        </div>
+      </div>
+    );
+  }
+  return <NightReplay ex={ex} simId={ex.attack_simulation_id} onNext={onNext} />;
+}
+
+function NightReplay({ ex, simId, onNext }: { ex: Exercise; simId: string; onNext: () => void }) {
+  const reduce = useReducedMotion();
+  const clock = useNewClock();
+  const d = usePlaybackData(simId);
+  const { view, legsBy } = usePlaybackView(clock, d.data);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!view || started.current) return;
+    started.current = true;
+    if (reduce) clock.seek(clock.max);
+    else { clock.setSpeed(5); clock.play(); }
+  }, [view, clock, reduce]);
+  const hour = useClock(clock, (c) => Math.floor(c.time + 1e-6));
+  const ended = useClock(clock, (c) => c.max > 0 && c.time >= c.max - 1e-6);
+  const minute = useClock(clock, (c) => Math.floor(c.time * 60));
+  const cumulative = useMemo(() => {
+    const out: number[] = [];
+    let sum = 0;
+    for (const f of d.data?.pb.frames || []) { sum += Object.values(f.zones).reduce((a, z) => a + z.unmet, 0); out.push(sum); }
+    return out;
+  }, [d.data]);
+  const m = ex.attack?.metrics;
+  const soFar = cumulative[Math.min(cumulative.length - 1, hour)] ?? 0;
+  const c = fmtClock(minute / 60);
+
+  return (
+    <div className="relative flex flex-1 flex-col">
+      <div className="absolute inset-0">
+        {view && <TwinMap view={view} filters={DEFAULT_FILTERS} clock={clock} legsBy={legsBy} compact pitch={45} className="absolute! inset-0 h-full w-full" />}
+        {d.error && <div className="p-6"><ErrorState message={d.error} /></div>}
+      </div>
+      <div className="pointer-events-none relative z-10 flex flex-1 flex-col justify-between p-6 lg:p-10">
+        <div className="pointer-events-auto w-fit max-w-[560px] rounded-3xl border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.86)] p-6 shadow-[var(--shadow-float)] backdrop-blur-md">
+          <p className="text-[14px] text-ink-2">{ex.scenario_name}</p>
+          <div className="mt-1 flex items-baseline gap-3">
+            <span className="display num text-[44px] text-ink">{c.hhmm}</span>
+            <span className="num text-[13px] text-ink-3">Day {c.day} · {c.tplus}</span>
+          </div>
+          <AnimatePresence mode="wait">
+            {!ended ? (
+              <motion.div key="live" exit={{ opacity: 0 }} className="mt-5 border-t border-line pt-5">
+                <div className="display num text-[88px] text-crit-ink max-md:text-[64px]">{soFar.toLocaleString("en-GB")}</div>
+                <p className="mt-2 text-[15px] text-ink-2">patients without a bed so far</p>
+              </motion.div>
+            ) : (
+              <motion.div key="end" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="mt-5 border-t border-line pt-5">
+                <Headline className="text-[54px] max-md:text-[40px]">
+                  {(m?.unmet_demand ?? soFar).toLocaleString("en-GB")} patients could not get a bed.
+                </Headline>
+                {m && (
+                  <dl className="mt-5 grid grid-cols-3 gap-4">
+                    <div><dt className="text-[12.5px] text-ink-3">Hours hospitals ran over</dt><dd className="display num mt-1 text-[32px] text-warn-ink">{metric("overload_hours", m.overload_hours)}</dd></div>
+                    <div><dt className="text-[12.5px] text-ink-3">Hours short of supplies</dt><dd className="display num mt-1 text-[32px] text-warn-ink">{metric("shortage_hours", m.shortage_hours)}</dd></div>
+                    <div><dt className="text-[12.5px] text-ink-3">Average wait</dt><dd className="display num mt-1 text-[32px] text-ink">{metric("avg_wait_hours", m.avg_wait_hours)}</dd></div>
+                  </dl>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-3">
+          {!ended && <Button onClick={() => { clock.pause(); clock.seek(clock.max); }} icon={<FastForward className="size-4" />}>Skip to the end</Button>}
+          <Button variant="primary" onClick={onNext} icon={<ArrowRight className="size-4" />}>See what the Red Team found</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- 3. red team
+function RedTeam({ ex, onNext }: { ex: Exercise; onNext: () => void }) {
+  const problems = ex.problems || [];
+  const critical = problems.filter((p) => p.severity === "critical").length;
+  if (!problems.length) {
+    return (
+      <div className="mx-auto w-full max-w-4xl flex-1 px-6 pt-20 pb-16">
+        <Headline>The network held.</Headline>
+        <p className="mt-5 max-w-xl text-[17px] text-ink-2">The Red Team found nothing that went wrong in this emergency. Try a harsher one.</p>
+        <div className="mt-8"><Button variant="primary" href="/mission" icon={<RotateCcw className="size-4" />}>Start a new mission</Button></div>
+      </div>
+    );
+  }
+  return (
+    <div className="mx-auto w-full max-w-[1200px] flex-1 px-6 pt-14 pb-16 lg:px-10">
+      <div className="flex items-center gap-3 text-crit-ink"><Swords className="size-6" aria-hidden /><span className="text-[15px]">Red Team report</span></div>
+      <Headline className="mt-4">The Red Team found {problems.length} problems.</Headline>
+      <p className="mt-4 text-[18px] text-ink-2">{critical > 0 ? `${critical} of them critical.` : "None of them critical."} Each one comes with the number it was measured by.</p>
+      <motion.ol className="mt-12 grid grid-cols-1 gap-3 lg:grid-cols-2" initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.09, delayChildren: 0.2 } } }}>
+        {problems.map((p) => {
+          const sev = SEVERITY[p.severity];
+          return (
+            <motion.li key={p.id} variants={{ h: { opacity: 0, x: -16 }, s: { opacity: 1, x: 0, transition: { duration: 0.4, ease: [0.2, 0, 0, 1] } } }}
+              className="relative flex gap-4 overflow-hidden rounded-2xl border border-line bg-surface p-5 pl-6">
+              <span className={cx("absolute inset-y-0 left-0 w-1.5", sev.bar)} aria-hidden />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className={cx("text-[13px] font-medium", sev.ink)}>{sev.label} · {p.area}</span>
+                  <span className="num text-[12px] text-ink-3">{p.id}</span>
+                </div>
+                <div className="mt-1.5 text-[18px] leading-snug font-semibold text-ink">{p.title}</div>
+                <p className="mt-2 text-[14px] leading-relaxed text-ink-2">{p.evidence}</p>
+              </div>
+            </motion.li>
+          );
+        })}
+      </motion.ol>
+      <div className="sticky bottom-6 mt-10 flex justify-end">
+        <Button variant="primary" onClick={onNext} icon={<ShieldCheck className="size-4" />}>Bring in the Blue Team</Button>
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- 4. blue team
+function BlueTeam({ ex, onTested }: { ex: Exercise; onTested: () => void }) {
+  const { toast } = useToast();
+  const problems = ex.problems || [];
+  const fixes = (ex.fixes || []).filter((f) => f.within_limits);
+  const rejected = (ex.fixes || []).find((f) => !f.within_limits);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(fixes.map((f) => f.id)));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const covered = new Set(fixes.filter((f) => picked.has(f.id)).flatMap((f) => f.addresses));
+  const toggle = (fid: string) => setPicked((s) => { const n = new Set(s); if (n.has(fid)) n.delete(fid); else n.add(fid); return n; });
+  const test = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      await api.post(`/api/exercises/${ex.id}/test-fixes`, { fix_ids: [...picked] });
+      toast({ tone: "info", title: `Testing ${picked.size} fix${picked.size === 1 ? "" : "es"}` });
+      onTested();
+    } catch (e) {
+      setError(errorText(e));
+      setPending(false);
+    }
+  };
+  return (
+    <div className="mx-auto w-full max-w-[1200px] flex-1 px-6 pt-14 pb-16 lg:px-10">
+      <div className="flex items-center gap-3 text-accent"><ShieldCheck className="size-6" aria-hidden /><span className="text-[15px]">Blue Team plan</span></div>
+      <Headline className="mt-4">The Blue Team has {fixes.length} fixes.</Headline>
+      <p className="mt-4 max-w-2xl text-[18px] text-ink-2">Choose the ones to test. Each stays inside fixed safety limits, and the same night runs again with only your choices.</p>
+      {error && <div className="mt-6 max-w-2xl"><ErrorState message={error} /></div>}
+      <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <motion.ul className="flex flex-col gap-3" initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.07, delayChildren: 0.15 } } }}>
+          {fixes.map((f) => <FixCard key={f.id} f={f} on={picked.has(f.id)} onToggle={() => toggle(f.id)} />)}
+          {rejected && <li className="px-1 text-[13px] text-ink-3">Not offered because they broke the safety limits: {rejected.detail}</li>}
+        </motion.ul>
+        <aside className="h-fit rounded-3xl border border-line bg-surface p-6 lg:sticky lg:top-20">
+          <div className="flex items-center gap-4">
+            <Ring value={problems.length ? covered.size / problems.length : 0} size={96} stroke={8}>
+              <span className="display num text-[30px]">{covered.size}</span>
+            </Ring>
+            <p className="text-[14px] text-ink-2">of {problems.length} problems targeted by your choice</p>
+          </div>
+          {problems.some((p) => !covered.has(p.id)) && (
+            <div className="mt-5 border-t border-line pt-4">
+              <p className="text-[12.5px] text-ink-3">Not targeted</p>
+              <ul className="mt-2 space-y-1.5 text-[13px] text-ink-2">
+                {problems.filter((p) => !covered.has(p.id)).slice(0, 6).map((p) => <li key={p.id} className="flex gap-2"><span className="num text-ink-3">{p.id}</span><span className="truncate">{p.title}</span></li>)}
+              </ul>
+            </div>
+          )}
+          <div className="mt-6">
+            <button onClick={test} disabled={picked.size === 0 || pending}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_84%,white)] disabled:opacity-50">
+              {pending ? "Starting…" : <>Test {picked.size} fix{picked.size === 1 ? "" : "es"} <ArrowRight className="size-4" /></>}
+            </button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function FixCard({ f, on, onToggle }: { f: Fix; on: boolean; onToggle: () => void }) {
+  return (
+    <motion.li variants={{ h: { opacity: 0, y: 10 }, s: { opacity: 1, y: 0 } }}>
+      <button type="button" role="checkbox" aria-checked={on} onClick={onToggle}
+        className={cx("flex w-full items-start gap-4 rounded-2xl border p-5 text-left transition-colors",
+          on ? "border-[color-mix(in_oklab,var(--accent)_60%,var(--line))] bg-[color-mix(in_oklab,var(--accent)_9%,var(--surface))]" : "border-line bg-surface hover:bg-surface-2")}>
+        <span className={cx("mt-1 flex size-5 shrink-0 items-center justify-center rounded-md border", on ? "border-accent bg-accent text-[var(--accent-ink)]" : "border-line-strong")} aria-hidden>
+          {on && <Check className="size-3.5" strokeWidth={3} />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="text-[13px] text-ink-3">{f.area}</span>
+          <span className="mt-1 block text-[18px] leading-snug font-semibold text-ink">{f.title}</span>
+          <span className="mt-2 block text-[14px] leading-relaxed text-ink-2">{f.detail}</span>
+          <span className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-ink-3">
+            <span>Limit: {f.limit}</span>
+            {f.addresses.length > 0 && <span>Targets <span className="num text-ink-2">{f.addresses.join(", ")}</span></span>}
+          </span>
+        </span>
+      </button>
+    </motion.li>
+  );
+}
+
+// ----------------------------------------------------------------- 5. results
+function Results({ ex }: { ex: Exercise }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const problems = ex.problems || [];
+  const before = ex.attack?.metrics?.unmet_demand ?? 0;
+  const after = ex.defended?.metrics?.unmet_demand ?? 0;
+  const counts = problems.reduce<Record<string, number>>((m, p) => (p.outcome ? { ...m, [p.outcome]: (m[p.outcome] || 0) + 1 } : m), {});
+  const report = async () => {
+    setPending(true);
+    try {
+      const r = await api.post<{ id: string }>("/api/reports", { source_kind: "exercise", source_id: ex.id });
+      router.push(`/reports/${r.id}`);
+    } catch (e) {
+      setError(errorText(e));
+      setPending(false);
+    }
+  };
+  return (
+    <div className="mx-auto w-full max-w-[1200px] flex-1 px-6 pt-14 pb-16 lg:px-10">
+      <p className="text-[15px] text-ink-2">Same night, same random events, {ex.chosen_fixes?.length || 0} Blue Team fix{ex.chosen_fixes?.length === 1 ? "" : "es"}</p>
+      <h1 className="mt-6 flex flex-wrap items-end gap-x-6 gap-y-2" aria-label={`${before} patients without a bed before, ${after} after`}>
+        <span className="display num text-[150px] text-ink-3 line-through decoration-[6px] max-lg:text-[100px] max-md:text-[72px]">{before.toLocaleString("en-GB")}</span>
+        <ArrowRight className="mb-8 size-12 text-ink-3 max-md:mb-4 max-md:size-8" aria-hidden />
+        <span className={cx("display num text-[150px] max-lg:text-[100px] max-md:text-[72px]", after < before ? "text-ok-ink" : after > before ? "text-crit-ink" : "text-ink")}>
+          <CountUp value={after} duration={1400} />
+        </span>
+      </h1>
+      <p className="mt-2 text-[18px] text-ink-2">patients who could not get a bed</p>
+
+      <dl className="mt-14 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {(["solved", "reduced", "unchanged", "worse"] as const).map((k) => (
+          <div key={k} className="rounded-2xl border border-line bg-surface p-5">
+            <dt className="text-[13px] text-ink-3">Problems {OUTCOME[k].label.toLowerCase()}</dt>
+            <dd className={cx("display num mt-2 text-[56px]", counts[k] ? OUTCOME[k].ink : "text-ink-3")}><CountUp value={counts[k] || 0} /></dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-12 grid grid-cols-1 gap-10 lg:grid-cols-2">
+        <section>
+          <h2 className="display text-[30px]">Every problem, measured again</h2>
+          <ul className="mt-5 divide-y divide-line border-y border-line">
+            {problems.map((p) => (
+              <li key={p.id} className="flex items-center gap-4 py-3 text-[14px]">
+                <span className="num w-8 shrink-0 text-ink-3">{p.id}</span>
+                <span className="min-w-0 flex-1 truncate text-ink" title={p.title}>{p.title}</span>
+                <span className="num shrink-0 text-ink-2">{measure(p, p.before)} → {measure(p, p.after)}</span>
+                {p.outcome && <span className={cx("w-24 shrink-0 text-right text-[13px] font-medium", OUTCOME[p.outcome].ink)}>{p.outcome === "external" ? "Emergency" : OUTCOME[p.outcome].label}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h2 className="display text-[30px]">Across the whole city</h2>
+          <ul className="mt-5 divide-y divide-line border-y border-line">
+            {COMPARE.map(({ key, label }) => {
+              const c = ex.comparison?.find((r) => r.metric === key);
+              if (!c) return null;
+              return (
+                <li key={key} className="flex items-center gap-4 py-3 text-[14px]">
+                  <span className="min-w-0 flex-1 text-ink-2">{label}</span>
+                  <span className="num text-ink-3">{metric(key, c.attack)}</span>
+                  <ArrowRight className="size-3.5 text-ink-3" aria-hidden />
+                  <span className="num w-20 text-right font-medium text-ink">{metric(key, c.defended)}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-3 text-[12.5px] text-ink-3">{ex.comparison_note}</p>
+        </section>
+      </div>
+
+      {ex.attack_simulation_id && ex.defended_simulation_id && (
+        <section className="mt-14">
+          <h2 className="display text-[30px]">Both nights, side by side</h2>
+          <div className="mt-5"><DualReplay left={{ simId: ex.attack_simulation_id, title: "Without fixes" }} right={{ simId: ex.defended_simulation_id, title: "With Blue Team fixes" }} /></div>
+        </section>
+      )}
+
+      {error && <div className="mt-6"><ErrorState message={error} /></div>}
+      <div className="mt-12 flex flex-wrap gap-3">
+        <Button variant="primary" href="/mission" icon={<RotateCcw className="size-4" />}>Start another mission</Button>
+        <Button onClick={report} pending={pending} icon={<FileText className="size-4" />}>Create report</Button>
+      </div>
+    </div>
+  );
+}

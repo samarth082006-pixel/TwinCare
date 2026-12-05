@@ -2,13 +2,12 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity, Bell, BookOpen, ChevronsLeft, ChevronsRight, FileText, FlaskConical, Info, LayoutDashboard, Menu, Network,
-  Settings, SlidersHorizontal, UserRound,
+  Activity, Bell, BookOpen, FileText, FlaskConical, Info, LayoutDashboard, Menu, MoreHorizontal, Network,
+  Settings, SlidersHorizontal, Swords, X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { STRATEGY_LABEL } from "@/lib/format";
 import { onBackendWaking } from "@/lib/api";
 import { useTwin } from "@/lib/twin-context";
 import { cx, StatusBadge } from "./ui";
@@ -16,6 +15,7 @@ import { cx, StatusBadge } from "./ui";
 const GROUPS = [
   { label: "Twin", items: [
     { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+    { href: "/mission", label: "Mission", icon: Swords },
     { href: "/digital-twin", label: "Digital Twin", icon: Network },
   ] },
   { label: "Run", items: [
@@ -44,57 +44,68 @@ export function Mark({ size = 22 }: { size?: number }) {
   );
 }
 
-function NavLink({ href, label, icon: Icon, collapsed, active }: { href: string; label: string; icon: typeof Activity; collapsed: boolean; active: boolean }) {
+const PRIMARY = GROUPS.flatMap((g) => g.items);
+
+function useIsActive() {
+  const pathname = usePathname();
+  return (href: string) => pathname === href || pathname.startsWith(href + "/");
+}
+
+/** Mobile and narrow screens: every page in one sheet. */
+function NavSheet({ onClose }: { onClose: () => void }) {
+  const isActive = useIsActive();
   return (
-    <Link
-      href={href} aria-current={active ? "page" : undefined} title={collapsed ? label : undefined}
-      className={cx(
-        "group relative flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors",
-        active ? "bg-surface-2 text-ink before:absolute before:top-1.5 before:bottom-1.5 before:-left-3 before:w-[3px] before:rounded-r before:bg-accent" : "text-ink-2 hover:bg-surface-2/60 hover:text-ink",
-        collapsed && "justify-center px-0",
-      )}
-    >
-      <Icon className={cx("size-4 shrink-0", active ? "text-accent" : "text-ink-3 group-hover:text-ink-2")} aria-hidden />
-      {!collapsed && <span className="truncate">{label}</span>}
-    </Link>
+    <motion.div className="fixed inset-0 z-50 flex xl:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} role="dialog" aria-modal="true" aria-label="Navigation">
+      <button className="absolute inset-0 bg-black/60" aria-label="Close navigation" onClick={onClose} />
+      <motion.nav initial={{ y: -12 }} animate={{ y: 0 }} exit={{ y: -12 }} transition={{ duration: 0.18 }}
+        onClick={(e) => { if ((e.target as HTMLElement).closest("a")) onClose(); }}
+        className="relative m-3 h-fit w-full max-w-sm rounded-2xl border border-line bg-surface p-3 shadow-[var(--shadow-float)]">
+        <div className="mb-2 flex items-center justify-between px-2 py-1">
+          <span className="flex items-center gap-2"><Mark /><span className="display text-[20px]">TWINCARE</span></span>
+          <button onClick={onClose} aria-label="Close" className="flex size-8 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2"><X className="size-4" /></button>
+        </div>
+        {[...PRIMARY, ...SECONDARY].map(({ href, label, icon: Icon }) => (
+          <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined}
+            className={cx("flex h-11 items-center gap-3 rounded-xl px-3 text-[15px]", isActive(href) ? "bg-surface-2 text-ink" : "text-ink-2 hover:bg-surface-2")}>
+            <Icon className={cx("size-4", isActive(href) ? "text-accent" : "text-ink-3")} aria-hidden />{label}
+          </Link>
+        ))}
+      </motion.nav>
+    </motion.div>
   );
 }
 
-function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNavigate?: () => void }) {
-  const pathname = usePathname();
-  const [collapsedPref, setCollapsed] = useState(false);
-  const collapsed = !mobile && collapsedPref;
-  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
+function MoreMenu() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const isActive = useIsActive();
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
   return (
-    <nav aria-label="Primary" onClick={(e) => { if (onNavigate && (e.target as HTMLElement).closest("a")) onNavigate(); }}
-      className={cx("no-print top-0 h-screen shrink-0 flex-col border-r border-line bg-[#0a1120] transition-[width] duration-200", mobile ? "flex" : "sticky hidden lg:flex", collapsed ? "w-[64px]" : "w-[244px]")}>
-      <div className={cx("flex h-14 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
-        <Mark />
-        {!collapsed && (
-          <div className="leading-tight">
-            <div className="display text-[21px] text-ink">TWINCARE</div>
-            <div className="text-[11.5px] text-ink-3">Bengaluru health twin</div>
-          </div>
-        )}
-      </div>
-      <div className="flex flex-1 flex-col overflow-y-auto px-3 pb-3">
-        {GROUPS.map((g) => (
-          <div key={g.label} className="mt-4 flex flex-col gap-0.5 first:mt-2">
-            {!collapsed && <div className="mb-1 px-2.5 text-[11.5px] text-ink-3">{g.label}</div>}
-            {g.items.map((n) => <NavLink key={n.href} {...n} collapsed={collapsed} active={isActive(n.href)} />)}
-          </div>
-        ))}
-        <div className="mt-auto flex flex-col gap-0.5 pt-4">
-          {SECONDARY.map((n) => <NavLink key={n.href} {...n} collapsed={collapsed} active={isActive(n.href)} />)}
-        </div>
-      </div>
-      <button
-        onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
-        className={cx("flex h-11 items-center gap-2 border-t border-line px-5 text-[13px] text-ink-3 transition-colors hover:text-ink", collapsed && "justify-center px-0", mobile && "hidden")}
-      >
-        {collapsed ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" /> Collapse</>}
+    <div className="relative" ref={ref}>
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="More pages" className="flex size-9 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink">
+        <MoreHorizontal className="size-4" aria-hidden />
       </button>
-    </nav>
+      <AnimatePresence>
+        {open && (
+          <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}
+            className="absolute right-0 z-40 mt-2 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-[var(--shadow-float)]">
+            {SECONDARY.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={isActive(href) ? "page" : undefined}
+                className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] text-ink-2 hover:bg-surface-2 hover:text-ink">
+                <Icon className="size-4 text-ink-3" aria-hidden />{label}
+              </Link>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 
@@ -153,43 +164,43 @@ function Notifications() {
 
 function TopBar({ onMenu }: { onMenu: () => void }) {
   const { overview, health, healthError } = useTwin();
-  const active = overview?.active_simulation;
+  const isActive = useIsActive();
   const running = overview?.running_simulations || [];
   const [waking, setWaking] = useState(false);
   useEffect(() => onBackendWaking(setWaking), []);
   const backend = waking ? "waking" : healthError ? "offline" : health ? health.status : "connecting";
   return (
-    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-[rgb(13_21_36/0.9)] px-4 backdrop-blur-md lg:px-8">
-      <button onClick={onMenu} aria-label="Open navigation" className="-ml-1 flex size-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink lg:hidden"><Menu className="size-5" /></button>
-      <div className="hidden min-w-0 items-center gap-2 text-[13px] xl:flex">
-        <span className="truncate font-medium text-ink">Bengaluru</span>
-        <span className="whitespace-nowrap text-ink-3">synthetic network</span>
-      </div>
-      <div className="hidden h-5 w-px bg-line xl:block" />
-      <div className="flex min-w-0 items-center gap-2 text-[13px]">
-        <span className="hidden whitespace-nowrap text-ink-3 sm:inline">Twin showing</span>
-        {active ? (
-          <Link href="/digital-twin" className="truncate font-medium text-ink hover:text-accent">
-            {active.scenario_name} <span className="text-ink-3">· {STRATEGY_LABEL[active.strategy] || active.strategy}</span>
-          </Link>
-        ) : (
-          <span className="font-medium text-ink">Initial network state</span>
-        )}
-      </div>
-      <div className="ml-auto flex items-center gap-3">
-        <span className="hidden items-center gap-2 text-[13px] text-ink-2 md:flex" role="status">
-          <span className={cx("size-2 rounded-full", running.length ? "animate-pulse bg-accent" : active ? "bg-ok" : "bg-line-strong")} aria-hidden />
-          {running.length > 0 ? `${running.length} simulation${running.length > 1 ? "s" : ""} running` : active ? "Run complete" : "No run loaded"}
-        </span>
-        <span className="flex items-center gap-2 text-[13px] text-ink-2" role="status" title={backend === "ok" ? "Server connected" : undefined}>
-          <span className={cx("size-2 rounded-full", backend === "ok" ? "bg-ok" : backend === "offline" ? "bg-crit" : cx("bg-warn", backend === "waking" && "animate-pulse"))} aria-hidden />
-          <span className={backend === "ok" ? "sr-only" : ""}>{backend === "ok" ? "Server connected" : backend === "waking" ? "Starting the server, this can take a minute" : backend === "offline" ? "Server unreachable" : backend === "connecting" ? "Connecting" : "Server degraded"}</span>
-          {backend === "ok" && <span className="hidden lg:inline">Live</span>}
+    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-[rgb(10_17_32/0.82)] px-4 backdrop-blur-xl lg:px-6">
+      <button onClick={onMenu} aria-label="Open navigation" className="-ml-1 flex size-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink xl:hidden"><Menu className="size-5" /></button>
+      <Link href="/dashboard" className="flex shrink-0 items-center gap-2.5">
+        <Mark size={24} />
+        <span className="display text-[22px] text-ink">TWINCARE</span>
+      </Link>
+
+      <nav aria-label="Primary" className="absolute left-1/2 hidden -translate-x-1/2 xl:block">
+        <ul className="flex items-center gap-0.5 rounded-full border border-line bg-[rgb(19_30_49/0.7)] p-1">
+          {PRIMARY.map(({ href, label }) => {
+            const on = isActive(href);
+            return (
+              <li key={href}>
+                <Link href={href} aria-current={on ? "page" : undefined}
+                  className={cx("relative flex h-8 items-center rounded-full px-3.5 text-[13.5px] whitespace-nowrap transition-colors", on ? "text-ink" : "text-ink-3 hover:text-ink")}>
+                  {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-full bg-surface-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+                  <span className="relative">{label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <div className="ml-auto flex items-center gap-2">
+        <span className="hidden items-center gap-2 pr-1 text-[13px] text-ink-2 md:flex" role="status" title={backend === "ok" ? "Server connected" : undefined}>
+          <span className={cx("size-2 rounded-full", backend === "ok" ? (running.length ? "animate-pulse bg-accent" : "bg-ok") : backend === "offline" ? "bg-crit" : cx("bg-warn", backend === "waking" && "animate-pulse"))} aria-hidden />
+          {backend === "ok" ? (running.length ? `${running.length} running` : "Live") : backend === "waking" ? "Starting the server, this can take a minute" : backend === "offline" ? "Server unreachable" : backend === "connecting" ? "Connecting" : "Server degraded"}
         </span>
         <Notifications />
-        <div className="flex items-center gap-2 pl-1 text-[13px] text-ink-3" title="Demonstrator identity (no authentication in this prototype)">
-          <UserRound className="size-4 text-ink-3" aria-hidden /> Demonstrator
-        </div>
+        <span className="hidden xl:block"><MoreMenu /></span>
       </div>
     </header>
   );
@@ -198,7 +209,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [menu, setMenu] = useState(false);
-  const bleed = pathname === "/digital-twin"; // the simulator takes the whole viewport
+  const bleed = pathname === "/digital-twin" || pathname === "/mission"; // full-screen experiences
   useEffect(() => {
     if (!menu) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
@@ -206,28 +217,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [menu]);
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen flex-col">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2">Skip to content</a>
-      <Sidebar />
-      <AnimatePresence>
-        {menu && (
-          <motion.div className="fixed inset-0 z-50 flex lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} role="dialog" aria-modal="true" aria-label="Navigation">
-            <motion.div initial={{ x: -24 }} animate={{ x: 0 }} exit={{ x: -24 }} transition={{ duration: 0.18 }}>
-              <Sidebar mobile onNavigate={() => setMenu(false)} />
-            </motion.div>
-            <button className="flex-1 bg-black/50" aria-label="Close navigation" onClick={() => setMenu(false)} />
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar onMenu={() => setMenu(true)} />
-        <motion.main id="main" key={pathname} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className={bleed ? "w-full flex-1" : "print-full mx-auto w-full max-w-[1520px] flex-1 px-4 pt-6 pb-10 lg:px-8 lg:pt-8"}>
-          {children}
-        </motion.main>
-        {!bleed && <footer className="no-print border-t border-line px-4 py-3 lg:px-8 text-[12px] text-ink-3">
-          Research prototype. All entities and data are synthetic. Not a clinical or operational decision system.
-        </footer>}
-      </div>
+      <TopBar onMenu={() => setMenu(true)} />
+      <AnimatePresence>{menu && <NavSheet onClose={() => setMenu(false)} />}</AnimatePresence>
+      <main id="main" className={bleed ? "w-full flex-1" : "print-full mx-auto w-full max-w-[1480px] flex-1 px-4 pt-8 pb-12 lg:px-8"}>
+        {children}
+      </main>
+      {!bleed && <footer className="no-print mx-auto w-full max-w-[1480px] px-4 py-5 text-[12px] text-ink-3 lg:px-8">
+        Research prototype. All entities and data are synthetic. Not a clinical or operational decision system.
+      </footer>}
     </div>
   );
 }

@@ -60,7 +60,7 @@ export default function Dashboard() {
         actions={
           <>
             <Button href="/scenarios?new=1" icon={<Plus className="size-4" />}>Create scenario</Button>
-            <Button href="/scenarios" variant="primary" icon={<Play className="size-4" />}>Launch simulation</Button>
+            <Button href="/mission" variant="primary" icon={<Play className="size-4" />}>Start a mission</Button>
           </>
         }
       />
@@ -82,7 +82,10 @@ export default function Dashboard() {
               <span>{st.label}</span>
             </div>
             <p className="mt-3 text-[13px] leading-relaxed text-ink-2">{st.text}</p>
-            <p className="mt-3 flex flex-wrap items-center gap-x-2 border-t border-line pt-3 text-[13px] text-ink-3">
+            <Link href="/mission" className="mt-4 flex h-11 items-center justify-center gap-2 rounded-xl bg-accent text-[14.5px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_84%,white)]">
+              Start a mission <ArrowUpRight className="size-4" aria-hidden />
+            </Link>
+            <p className="mt-4 flex flex-wrap items-center gap-x-2 border-t border-line pt-3 text-[13px] text-ink-3">
               {running ? <StatusBadge status="running" label={`${ov.running_simulations.length} running`} /> : null}
               <span className="truncate text-ink">{active ? active.scenario_name : "Initial network state"}</span>
               {active && <span>{STRATEGY_LABEL[active.strategy]}</span>}
@@ -187,7 +190,7 @@ export default function Dashboard() {
         </Card>
 
         <Card title="Red / Blue exercise" subtitle="Red Team finds the problems, Blue Team proposes fixes"
-          actions={<Link href={ov.latest_exercise ? `/scenarios?exercise=${ov.latest_exercise.id}` : "/scenarios"} className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Open <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
+          actions={<Link href={ov.latest_exercise ? `/mission?exercise=${ov.latest_exercise.id}` : "/mission"} className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Open <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
           {!ov.latest_exercise ? (
             <p className="text-[13px] text-ink-3">No exercises yet. In the <Link href="/scenarios" className="text-accent hover:underline">Scenario Laboratory</Link>, start one on any scenario or let the Red Team design an emergency.</p>
           ) : (() => {

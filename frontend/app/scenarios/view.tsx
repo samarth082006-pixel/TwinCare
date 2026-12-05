@@ -4,8 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Copy, Pencil, Play, Plus, RotateCcw, ShieldCheck, Swords, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
-import { ExercisePanel } from "@/components/exercise";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Card, ConfirmDialog, cx, Empty, ErrorState, Field, inputCls, Loading, Notice, PageHeader, Progress, Segmented, StatusBadge, Table, Td, Tag } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { STRATEGY_LABEL, when } from "@/lib/format";
@@ -25,8 +24,9 @@ export default function ScenarioLab() {
   const net = useApi<NetworkView>("/api/network?view=initial");
   const params = useSearchParams();
   const router = useRouter();
-  const exerciseId = params.get("exercise");
-  const openExercise = (id: string | null) => router.replace(id ? `/scenarios?exercise=${id}` : "/scenarios", { scroll: false });
+  const legacyExercise = params.get("exercise");
+  const openExercise = (id: string) => router.push(`/mission?exercise=${id}`);
+  useEffect(() => { if (legacyExercise) router.replace(`/mission?exercise=${legacyExercise}`); }, [legacyExercise, router]);
   const exercises = useApi<ExerciseBrief[]>("/api/exercises?limit=8", 6000);
   const [starting, setStarting] = useState<string | null>(null);
   const [redTeam, setRedTeam] = useState(false);
@@ -53,7 +53,6 @@ export default function ScenarioLab() {
       openExercise(r.id);
       exercises.reload();
       scenarios.reload();
-      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       toast({ tone: "error", title: "Could not start the exercise", body: errorText(e) });
     } finally {
@@ -97,10 +96,9 @@ export default function ScenarioLab() {
       </AnimatePresence>
 
       {redTeam && <RedTeamCreate onClose={() => setRedTeam(false)} onCreated={(sc) => { setRedTeam(false); scenarios.reload(); startExercise(sc); }} />}
-      {exerciseId && <ExercisePanel key={exerciseId} id={exerciseId} onClose={() => { openExercise(null); exercises.reload(); }} />}
       {launchFor && <LaunchPanel scenario={launchFor} onExercise={() => { const sc = launchFor; setLaunchFor(null); startExercise(sc); }} onClose={() => { setLaunchFor(null); scenarios.reload(); }} />}
 
-      {!exerciseId && (exercises.data?.length || 0) > 0 && (
+      {(exercises.data?.length || 0) > 0 && (
         <Card className="mb-6" title="Recent exercises" bodyClass="p-0">
           <Table head={["Emergency", "Red Team found", "Blue Team fixes", "Result", "Started", ""]}>
             {exercises.data!.map((x) => (
@@ -110,7 +108,7 @@ export default function ScenarioLab() {
                 <Td num>{x.fixes || "–"}</Td>
                 <Td>{x.status === "completed" && x.solved + x.reduced > 0 ? <span className="text-ink-2">{x.solved} solved, {x.reduced} reduced</span> : <StatusBadge status={x.status} label={x.status === "awaiting_approval" ? "Waiting for your choice" : undefined} />}</Td>
                 <Td className="whitespace-nowrap text-ink-3">{when(x.started_at)}</Td>
-                <Td><div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => { openExercise(x.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Open</Button></div></Td>
+                <Td><div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => openExercise(x.id)}>Open</Button></div></Td>
               </tr>
             ))}
           </Table>

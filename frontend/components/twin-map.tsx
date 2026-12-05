@@ -43,11 +43,13 @@ type Props = {
   tilt?: boolean;
   follow?: boolean;
   compact?: boolean;
+  /** Fixed camera tilt in degrees for compact maps (a static 3D view). */
+  pitch?: number;
   className?: string;
   children?: ReactNode;
 };
 
-export function TwinMap({ view, selection = null, onSelect, filters, focus, clock, legsBy, basemap = "night", tilt = true, follow = false, compact = false, className, children }: Props) {
+export function TwinMap({ view, selection = null, onSelect, filters, focus, clock, legsBy, basemap = "night", tilt = true, follow = false, compact = false, pitch, className, children }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const markers = useRef(new Map<string, Marker>());
@@ -83,7 +85,7 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
         container: box.current, style: STYLE[basemap], attributionControl: { compact: true },
         bounds: [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
         fitBoundsOptions: { padding: compact ? 20 : { top: 90, bottom: 200, left: 370, right: 410 } },
-        pitch: tilt && !compact ? 40 : 0, maxPitch: 70, interactive: true, dragRotate: !compact, cooperativeGestures: compact,
+        pitch: pitch ?? (tilt && !compact ? 40 : 0), maxPitch: 70, interactive: true, dragRotate: !compact, cooperativeGestures: compact,
       });
       map = m0;
       if (!compact) m0.addControl(new ml.NavigationControl({ visualizePitch: true }), "bottom-right");
@@ -129,7 +131,7 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
     appliedStyle.current = basemap;
     map.setStyle(STYLE[basemap]);
   }, [basemap, styleRev]);
-  useEffect(() => { mapRef.current?.easeTo({ pitch: tilt && !compact ? 50 : 0, duration: 600 }); }, [tilt, compact]);
+  useEffect(() => { mapRef.current?.easeTo({ pitch: pitch ?? (tilt && !compact ? 50 : 0), duration: 600 }); }, [tilt, compact, pitch]);
 
 
   // ---- hourly state: districts, links, facility markers
