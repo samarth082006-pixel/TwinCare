@@ -47,7 +47,7 @@ type Props = {
   children?: ReactNode;
 };
 
-export function TwinMap({ view, selection = null, onSelect, filters, focus, clock, legsBy, basemap = "day", tilt = true, follow = false, compact = false, className, children }: Props) {
+export function TwinMap({ view, selection = null, onSelect, filters, focus, clock, legsBy, basemap = "night", tilt = true, follow = false, compact = false, className, children }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const markers = useRef(new Map<string, Marker>());

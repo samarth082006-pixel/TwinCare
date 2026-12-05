@@ -14,8 +14,8 @@ export function PageHeader({ title, description, actions, meta }: { title: strin
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0 max-w-3xl">
-        <h1 className="text-[24px] leading-8 font-medium tracking-[-0.01em] text-ink">{title}</h1>
-        {description && <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-ink-2">{description}</p>}
+        <h1 className="display text-[44px] text-ink max-md:text-[34px]">{title}</h1>
+        {description && <p className="mt-3 max-w-2xl text-[14px] leading-relaxed text-ink-2">{description}</p>}
         {meta && <div className="mt-3 flex flex-wrap gap-2">{meta}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -31,7 +31,7 @@ export function Card({ title, subtitle, actions, children, className, bodyClass,
       {(title || actions) && (
         <div className="flex items-start justify-between gap-3 px-5 pt-4">
           <div className="min-w-0">
-            {title && <h2 className="text-[14px] leading-6 font-medium text-ink">{title}</h2>}
+            {title && <h2 className="text-[15px] leading-6 font-semibold text-ink">{title}</h2>}
             {subtitle && <p className="mt-0.5 text-[13px] leading-snug text-ink-3">{subtitle}</p>}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
@@ -62,7 +62,7 @@ export function Button({ children, onClick, variant = "secondary", disabled, pen
   const cls = cx(
     "inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
     size === "sm" ? "h-8 px-3 text-[13px]" : "h-9 px-3.5 text-[14px]",
-    variant === "primary" && "bg-accent text-[var(--accent-ink)] hover:bg-[color-mix(in_oklab,var(--accent)_86%,black)] shadow-[var(--shadow)]",
+    variant === "primary" && "bg-accent font-semibold text-[var(--accent-ink)] hover:bg-[color-mix(in_oklab,var(--accent)_84%,white)] shadow-[var(--shadow)]",
     variant === "secondary" && "border border-line-strong bg-surface text-ink shadow-[var(--shadow)] hover:bg-surface-2",
     variant === "ghost" && "text-ink-2 hover:bg-surface-2 hover:text-ink",
     variant === "danger" && "border border-[color-mix(in_oklab,var(--crit)_50%,transparent)] text-crit-ink hover:bg-[color-mix(in_oklab,var(--crit)_12%,transparent)]",

@@ -18,8 +18,8 @@ CONDITION_LABELS = {
     "baseline": "A. Independent baseline",
     "coordinated": "B. Coordinated optimisation",
     "equity": "C. Equity-aware optimisation",
-    "agents_only": "Ablation: agent interventions, no optimisation",
-    "full_system": "Ablation: full system (optimisation + agent interventions)",
+    "agents_only": "Blue Team fixes only, hospitals otherwise independent",
+    "full_system": "Blue Team fixes with coordinated admissions",
 }
 REPORT_METRICS = PRIMARY_METRICS + ["unmet_fraction", "vulnerable_gap", "ambulance_minutes", "redirects", "p90_wait_hours"]
 

@@ -23,16 +23,16 @@ const STATUS: Record<string, { label: string; text: string; ink: string; Icon: t
 
 function Figure({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "warn" | "crit" }) {
   return (
-    <div className="flex flex-col gap-1 px-5 py-4">
-      <dt className="text-[12.5px] text-ink-3">{label}</dt>
-      <dd className={cx("num text-[22px] leading-7", tone === "crit" ? "text-crit-ink" : tone === "warn" ? "text-warn-ink" : "text-ink")}>{value}</dd>
-      {hint && <dd className="text-[12px] text-ink-3">{hint}</dd>}
+    <div className="flex min-w-0 flex-col gap-1.5 px-5 py-4">
+      <dt className="truncate text-[12.5px] text-ink-3">{label}</dt>
+      <dd className={cx("display num text-[34px]", tone === "crit" ? "text-crit-ink" : tone === "warn" ? "text-warn-ink" : "text-ink")}>{value}</dd>
+      {hint && <dd className="truncate text-[12px] text-ink-3">{hint}</dd>}
     </div>
   );
 }
 
 export default function Dashboard() {
-  const { overview: ov, overviewError, health, healthError, reloadOverview } = useTwin();
+  const { overview: ov, overviewError, reloadOverview } = useTwin();
   const [demandView, setDemandView] = useState<"timeline" | "zones">("timeline");
   const simId = ov?.view.simulation_id;
   const sims = useApi<Simulation[]>("/api/simulations?limit=8", 8000);
@@ -65,54 +65,43 @@ export default function Dashboard() {
         }
       />
 
-      {/* Hero: the region itself, next to its state */}
-      <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(360px,1fr)]">
-        <section className="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
-          <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
-            <div>
-              <h2 className="text-[14px] leading-6 font-medium">Bengaluru network</h2>
-              <p className="text-[13px] text-ink-3">{s.zones} population zones, {s.hospitals} hospitals, {s.depots} supply depots{active ? <> · <span className="num">hour {ov.view.hour}{ov.view.duration ? ` of ${ov.view.duration}` : ""}</span></> : ""}</p>
-            </div>
-            <Link href="/digital-twin" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Open Digital Twin <ArrowUpRight className="size-3.5" aria-hidden /></Link>
-          </div>
-          <div className="flex min-h-[420px] flex-1 flex-col px-3">
-            {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact className="relative min-h-[420px] flex-1 rounded-lg" /> : map.error ? <div className="p-2"><ErrorState message={map.error} onRetry={map.reload} /></div> : <div className="h-[420px] rounded-xl bg-[var(--map-bg)]" />}
-          </div>
-          <p className="px-5 pt-3 pb-4 text-[12px] text-ink-3">Synthetic hospitals and depots on a real street map. Rings show bed occupancy; districts shade with demand pressure.</p>
-        </section>
-
-        <div className="flex min-w-0 flex-col gap-4">
-          <section className="rounded-xl border border-line bg-surface px-5 py-4">
-            <h2 className="text-[13px] text-ink-3">Network resilience</h2>
-            <div className={cx("mt-1 flex items-center gap-2.5 text-[28px] leading-9", st.ink)}>
-              <st.Icon className="size-6 shrink-0" aria-hidden />
-              {st.label}
-            </div>
-            <p className="mt-2 text-[13px] leading-relaxed text-ink-2">{st.text}</p>
-            <dl className="mt-4 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 border-t border-line pt-4 text-[13px]">
-              <dt className="text-ink-3">System</dt>
-              <dd><StatusBadge status={healthError ? "offline" : health?.status === "ok" ? "operational" : "degraded"} label={healthError ? "Unavailable" : health?.status === "ok" ? "Operational" : "Degraded"} /></dd>
-              <dt className="text-ink-3">Simulation</dt>
-              <dd>{running ? <StatusBadge status="running" label={`${ov.running_simulations.length} running`} /> : active ? <StatusBadge status="completed" /> : <StatusBadge status="idle" label="None run yet" />}</dd>
-              <dt className="text-ink-3">Scenario</dt>
-              <dd className="truncate text-ink">{active ? `${active.scenario_name} · ${STRATEGY_LABEL[active.strategy]}` : "Initial network state"}</dd>
-              <dt className="text-ink-3">Last update</dt>
-              <dd className="num text-ink-2">{when(active?.completed_at)}</dd>
-            </dl>
-          </section>
-
-          <section className="flex-1 rounded-xl border border-line bg-surface">
-            <dl className="grid grid-cols-2 [&>div:nth-child(even)]:border-l [&>div:nth-child(even)]:border-line [&>div:nth-child(n+3)]:border-t [&>div:nth-child(n+3)]:border-line">
-              <Figure label="Available beds" value={fmt(s.available_beds, 0)} hint={`of ${fmt(s.total_beds, 0)} usable`} tone={s.available_beds < 0.1 * s.total_beds ? "crit" : undefined} />
-              <Figure label="Ambulances busy" value={`${s.active_ambulances} / ${s.ambulances}`} hint={`${s.available_ambulances} available`} tone={s.active_ambulances >= 0.8 * s.ambulances ? "warn" : undefined} />
-              <Figure label="Demand" value={<>{fmt(s.demand_rate, 1)}<span className="text-[14px] text-ink-3"> /h</span></>} hint={active ? `synthetic, at hour ${ov.view.hour}` : "synthetic baseline"} />
-              <Figure label="Hospital supply" value={fmt(s.hospital_inventory.consumables, 0)} hint={`consumables · ${fmt(s.hospital_inventory.critical_kits, 0)} critical kits`} tone={s.short_hospitals.length ? "warn" : undefined} />
-              <Figure label="Depot inventory" value={fmt(s.depot_inventory.consumables, 0)} hint={`consumables in ${s.depots} depots`} />
-              <Figure label="Unmet demand" value={active?.metrics ? fmt(active.metrics.unmet_demand, 0) : "–"} hint={active?.metrics ? `of ${fmt(active.metrics.demand_total, 0)} units, ${pct(active.metrics.unmet_fraction)}` : "no run yet"} tone={active?.metrics && active.metrics.unmet_demand > 0 ? "warn" : undefined} />
-            </dl>
-          </section>
+      {/* Hero: the city at night, with the network's state written over it */}
+      <section aria-label="Bengaluru network" className="relative mb-4 overflow-hidden rounded-2xl border border-line bg-[var(--map-bg)]">
+        <div className="relative h-[620px] max-md:h-[460px]">
+          {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact className="absolute! inset-0 h-full w-full" />
+            : map.error ? <div className="p-4"><ErrorState message={map.error} onRetry={map.reload} /></div> : null}
         </div>
-      </div>
+
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-5 max-md:p-3">
+          <div className="pointer-events-auto max-w-[400px] rounded-xl border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.84)] px-5 py-4 shadow-[var(--shadow-float)] backdrop-blur-md">
+            <p className="text-[13px] text-ink-2">
+              Bengaluru network{active ? <> at <span className="num text-ink">hour {ov.view.hour}{ov.view.duration ? ` of ${ov.view.duration}` : ""}</span></> : ", before any emergency"}
+            </p>
+            <div className={cx("display mt-2 flex items-center gap-3 text-[58px] max-md:text-[42px]", st.ink)}>
+              <st.Icon className="size-10 shrink-0 max-md:size-7" strokeWidth={2.25} aria-hidden />
+              <span>{st.label}</span>
+            </div>
+            <p className="mt-3 text-[13px] leading-relaxed text-ink-2">{st.text}</p>
+            <p className="mt-3 flex flex-wrap items-center gap-x-2 border-t border-line pt-3 text-[13px] text-ink-3">
+              {running ? <StatusBadge status="running" label={`${ov.running_simulations.length} running`} /> : null}
+              <span className="truncate text-ink">{active ? active.scenario_name : "Initial network state"}</span>
+              {active && <span>{STRATEGY_LABEL[active.strategy]}</span>}
+            </p>
+          </div>
+          <Link href="/digital-twin" className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.84)] px-3 py-2 text-[13px] whitespace-nowrap text-ink-2 backdrop-blur-md transition-colors hover:text-ink max-md:hidden">
+            Open Digital Twin <ArrowUpRight className="size-3.5" aria-hidden />
+          </Link>
+        </div>
+
+        <dl className="grid grid-cols-6 border-t border-line bg-surface max-xl:grid-cols-3 max-sm:grid-cols-2 [&>div]:border-line [&>div+div]:border-l max-xl:[&>div:nth-child(4)]:border-l-0 max-xl:[&>div:nth-child(n+4)]:border-t">
+          <Figure label="Beds free" value={fmt(s.available_beds, 0)} hint={`of ${fmt(s.total_beds, 0)} usable`} tone={s.available_beds < 0.1 * s.total_beds ? "crit" : undefined} />
+          <Figure label="Ambulances out" value={`${s.active_ambulances}/${s.ambulances}`} hint={`${s.available_ambulances} free`} tone={s.active_ambulances >= 0.8 * s.ambulances ? "warn" : undefined} />
+          <Figure label="Emergency calls" value={<>{fmt(s.demand_rate, 1)}<span className="text-[18px] text-ink-3"> /h</span></>} hint={active ? `at hour ${ov.view.hour}` : "normal day"} />
+          <Figure label="Not admitted" value={active?.metrics ? pct(active.metrics.unmet_fraction) : "–"} hint={active?.metrics ? `${fmt(active.metrics.unmet_demand, 0)} of ${fmt(active.metrics.demand_total, 0)} patients` : "no run yet"} tone={active?.metrics && active.metrics.unmet_demand > 0 ? "warn" : undefined} />
+          <Figure label="Hospital supplies" value={fmt(s.hospital_inventory.consumables, 0)} hint={`${fmt(s.hospital_inventory.critical_kits, 0)} critical kits`} tone={s.short_hospitals.length ? "warn" : undefined} />
+          <Figure label="Depot stock" value={fmt(s.depot_inventory.consumables, 0)} hint={`in ${s.depots} depots`} />
+        </dl>
+      </section>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2" title="Emergency demand" subtitle={active ? active.scenario_name : "Baseline synthetic demand. Run a scenario to see a timeline."}
@@ -247,10 +236,10 @@ export default function Dashboard() {
             </ul>
           )}
         </Card>
-        <Card title="Recent experiments" subtitle="Paired-seed strategy comparisons"
+        <Card title="Recent experiments" subtitle="Strategies compared over repeated runs"
           actions={<Link href="/experiments" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Experiment Studio <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
           {!exps.data ? <div className="h-40 animate-pulse rounded-lg bg-surface-2" /> : exps.data.length === 0 ? (
-            <p className="text-[13px] text-ink-3">No experiments yet. Compare strategies across paired seeds in <Link href="/experiments" className="text-accent hover:underline">Experiment Studio</Link>.</p>
+            <p className="text-[13px] text-ink-3">No experiments yet. Compare strategies over repeated runs in <Link href="/experiments" className="text-accent hover:underline">Experiment Studio</Link>.</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line">
               {exps.data.slice(0, 6).map((e) => (

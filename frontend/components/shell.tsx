@@ -50,7 +50,7 @@ function NavLink({ href, label, icon: Icon, collapsed, active }: { href: string;
       href={href} aria-current={active ? "page" : undefined} title={collapsed ? label : undefined}
       className={cx(
         "group relative flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors",
-        active ? "bg-surface-2 text-ink shadow-[inset_0_0_0_1px_var(--line)]" : "text-ink-2 hover:bg-surface-2/60 hover:text-ink",
+        active ? "bg-surface-2 text-ink before:absolute before:top-1.5 before:bottom-1.5 before:-left-3 before:w-[3px] before:rounded-r before:bg-accent" : "text-ink-2 hover:bg-surface-2/60 hover:text-ink",
         collapsed && "justify-center px-0",
       )}
     >
@@ -67,12 +67,12 @@ function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNavigate?
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   return (
     <nav aria-label="Primary" onClick={(e) => { if (onNavigate && (e.target as HTMLElement).closest("a")) onNavigate(); }}
-      className={cx("no-print top-0 h-screen shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200", mobile ? "flex" : "sticky hidden lg:flex", collapsed ? "w-[64px]" : "w-[244px]")}>
+      className={cx("no-print top-0 h-screen shrink-0 flex-col border-r border-line bg-[#0a1120] transition-[width] duration-200", mobile ? "flex" : "sticky hidden lg:flex", collapsed ? "w-[64px]" : "w-[244px]")}>
       <div className={cx("flex h-14 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
         <Mark />
         {!collapsed && (
           <div className="leading-tight">
-            <div className="text-[14px] font-semibold text-ink">TWINCARE</div>
+            <div className="display text-[21px] text-ink">TWINCARE</div>
             <div className="text-[11.5px] text-ink-3">Bengaluru health twin</div>
           </div>
         )}
@@ -159,7 +159,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   useEffect(() => onBackendWaking(setWaking), []);
   const backend = waking ? "waking" : healthError ? "offline" : health ? health.status : "connecting";
   return (
-    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-surface px-4 lg:px-8">
+    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-[rgb(13_21_36/0.9)] px-4 backdrop-blur-md lg:px-8">
       <button onClick={onMenu} aria-label="Open navigation" className="-ml-1 flex size-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink lg:hidden"><Menu className="size-5" /></button>
       <div className="hidden min-w-0 items-center gap-2 text-[13px] xl:flex">
         <span className="truncate font-medium text-ink">Bengaluru</span>

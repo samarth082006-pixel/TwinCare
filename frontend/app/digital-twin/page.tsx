@@ -93,7 +93,7 @@ export default function DigitalTwin() {
   ] : [], [v]);
   const matches = query.trim() ? entities.filter((e) => `${e.id} ${e.name}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8) : [];
 
-  const [basemap, setBasemap] = useState<Basemap>("day");
+  const [basemap, setBasemap] = useState<Basemap>("night");
   const [tilt, setTilt] = useState(true);
   const [follow, setFollow] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);

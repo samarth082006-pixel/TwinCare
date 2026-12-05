@@ -71,7 +71,7 @@ export default function Optimisation() {
     <>
       <PageHeader
         title="Optimisation"
-        description="Allocate patient demand to hospitals for one planning window. Independent baseline (greedy, nearest first) versus coordinated and equity-aware linear programmes, solved with OR-Tools GLOP."
+        description="Plan where patients should go over the next few hours. Compare every hospital taking its nearest patients with a coordinated plan, and with one that puts the most vulnerable areas first."
       />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[380px_1fr]">
         <Card title="Problem">

@@ -154,7 +154,7 @@ export function ExercisePanel({ id, onClose }: { id: string; onClose: () => void
 
       {problems.length > 0 && (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <Card
+          <Card className="border-t-[3px] border-t-crit"
             title={<span className="flex items-center gap-2"><Swords className="size-4 text-crit-ink" aria-hidden />Red Team: what went wrong</span>}
             subtitle={tested ? "Each problem re-measured on the run with fixes, the same way it was found" : "Found in the emergency run, with every hospital working on its own"}
           >
@@ -191,7 +191,7 @@ export function ExercisePanel({ id, onClose }: { id: string; onClose: () => void
             </ul>
           </Card>
 
-          <Card
+          <Card className="border-t-[3px] border-t-accent"
             title={<span className="flex items-center gap-2"><ShieldCheck className="size-4 text-accent" aria-hidden />Blue Team: how to fix it</span>}
             subtitle={deciding ? "Choose the fixes to test. Each stays within fixed safety limits." : tested ? `${ex.chosen_fixes?.length || 0} of ${fixes.length} fixes were tested` : "Proposed fixes"}
             actions={deciding && <Button variant="primary" icon={<FlaskConical className="size-4" />} disabled={picked.size === 0} pending={pending === "test"} onClick={() => setConfirm(true)}>Test {picked.size} fix{picked.size === 1 ? "" : "es"}</Button>}
@@ -215,7 +215,7 @@ export function ExercisePanel({ id, onClose }: { id: string; onClose: () => void
             {(["solved", "reduced", "unchanged", "worse"] as const).map((k) => (
               <div key={k} className="rounded-lg border border-line px-4 py-3">
                 <div className="text-[13px] text-ink-3">Problems {OUTCOME[k].label.toLowerCase()}</div>
-                <div className={cx("num mt-1 text-[22px] leading-7", k === "worse" && outcomes[k] ? "text-crit-ink" : "text-ink")}>{outcomes[k] || 0}</div>
+                <div className={cx("display num mt-2 text-[40px]", k === "worse" && outcomes[k] ? "text-crit-ink" : k === "solved" && outcomes[k] ? "text-ok-ink" : "text-ink")}>{outcomes[k] || 0}</div>
               </div>
             ))}
           </div>

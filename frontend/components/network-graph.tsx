@@ -422,7 +422,7 @@ export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAU
                       className={isAmb ? "map-hit map-amb cursor-pointer" : onSelect ? "map-hit cursor-pointer" : undefined}
                     >
                       {line.parts.map((p, j) => (
-                        <tspan key={j} fill={p.color} fontWeight={p.weight} fontFamily={p.mono ? "var(--font-plex-mono), monospace" : undefined}>{p.t}</tspan>
+                        <tspan key={j} fill={p.color} fontWeight={p.weight} fontFamily={p.mono ? "var(--font-archivo), monospace" : undefined}>{p.t}</tspan>
                       ))}
                     </text>
                   );
@@ -435,7 +435,7 @@ export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAU
           {!compact && (
             <g transform={`translate(${16} ${h - 18})`} pointerEvents="none">
               <path d={`M0 -4V0H${5 * m.k}V-4`} fill="none" stroke="var(--ink-3)" strokeWidth={1} />
-              <text x={5 * m.k + 6} y={0} fontSize={10.5} fill="var(--ink-3)" fontFamily="var(--font-plex-mono), monospace">5 km</text>
+              <text x={5 * m.k + 6} y={0} fontSize={10.5} fill="var(--ink-3)" fontFamily="var(--font-archivo), monospace">5 km</text>
             </g>
           )}
         </svg>
