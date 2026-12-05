@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity, Bell, BookOpen, FileText, FlaskConical, Info, LayoutDashboard, Menu, MoreHorizontal, Network,
+  Activity, Bell, BookOpen, ChevronDown, FileText, FlaskConical, Info, LayoutDashboard, Menu, MoreHorizontal, Network,
   Settings, SlidersHorizontal, Swords, X,
 } from "lucide-react";
 import Link from "next/link";
@@ -12,20 +12,17 @@ import { onBackendWaking } from "@/lib/api";
 import { useTwin } from "@/lib/twin-context";
 import { cx, StatusBadge } from "./ui";
 
-const GROUPS = [
-  { label: "Twin", items: [
-    { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-    { href: "/mission", label: "Mission", icon: Swords },
-    { href: "/digital-twin", label: "Digital Twin", icon: Network },
-  ] },
-  { label: "Run", items: [
-    { href: "/scenarios", label: "Scenario Laboratory", icon: SlidersHorizontal },
-    { href: "/optimisation", label: "Optimisation", icon: Activity },
-  ] },
-  { label: "Evidence", items: [
-    { href: "/experiments", label: "Experiment Studio", icon: FlaskConical },
-    { href: "/reports", label: "Resilience Reports", icon: FileText },
-  ] },
+const PRIMARY = [
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/mission", label: "Mission", icon: Swords },
+  { href: "/digital-twin", label: "Digital Twin", icon: Network },
+  { href: "/scenarios", label: "Scenario Laboratory", icon: SlidersHorizontal },
+];
+/** Supporting evidence: repeated trials, allocation comparisons and the written record. */
+const EVIDENCE = [
+  { href: "/experiments", label: "Experiment Studio", icon: FlaskConical, hint: "Repeat an emergency many times and test the difference" },
+  { href: "/optimisation", label: "Optimisation", icon: Activity, hint: "Compare the three allocation methods at one moment" },
+  { href: "/reports", label: "Resilience Reports", icon: FileText, hint: "Printable records of runs, experiments and missions" },
 ];
 const SECONDARY = [
   { href: "/docs", label: "Documentation", icon: BookOpen },
@@ -44,7 +41,6 @@ export function Mark({ size = 22 }: { size?: number }) {
   );
 }
 
-const PRIMARY = GROUPS.flatMap((g) => g.items);
 
 function useIsActive() {
   const pathname = usePathname();
@@ -64,14 +60,66 @@ function NavSheet({ onClose }: { onClose: () => void }) {
           <span className="flex items-center gap-2"><Mark /><span className="display text-[20px]">TWINCARE</span></span>
           <button onClick={onClose} aria-label="Close" className="flex size-8 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2"><X className="size-4" /></button>
         </div>
-        {[...PRIMARY, ...SECONDARY].map(({ href, label, icon: Icon }) => (
-          <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined}
-            className={cx("flex h-11 items-center gap-3 rounded-xl px-3 text-[15px]", isActive(href) ? "bg-surface-2 text-ink" : "text-ink-2 hover:bg-surface-2")}>
-            <Icon className={cx("size-4", isActive(href) ? "text-accent" : "text-ink-3")} aria-hidden />{label}
-          </Link>
+        {[{ label: null, items: PRIMARY }, { label: "Evidence", items: EVIDENCE }, { label: "More", items: SECONDARY }].map((g) => (
+          <div key={g.label || "main"} className={g.label ? "mt-3 border-t border-line pt-3" : ""}>
+            {g.label && <div className="px-3 pb-1 text-[12px] text-ink-3">{g.label}</div>}
+            {g.items.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined}
+                className={cx("flex h-11 items-center gap-3 rounded-xl px-3 text-[15px]", isActive(href) ? "bg-surface-2 text-ink" : "text-ink-2 hover:bg-surface-2")}>
+                <Icon className={cx("size-4", isActive(href) ? "text-accent" : "text-ink-3")} aria-hidden />{label}
+              </Link>
+            ))}
+          </div>
         ))}
       </motion.nav>
     </motion.div>
+  );
+}
+
+function usePopover() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+
+function EvidenceMenu() {
+  const { open, setOpen, ref } = usePopover();
+  const isActive = useIsActive();
+  const on = EVIDENCE.some((e) => isActive(e.href));
+  return (
+    <div className="relative" ref={ref}>
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu"
+        className={cx("relative flex h-8 items-center gap-1 rounded-full px-3.5 text-[13.5px] whitespace-nowrap transition-colors", on || open ? "text-ink" : "text-ink-3 hover:text-ink")}>
+        {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-full bg-surface-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+        <span className="relative">Evidence</span>
+        <ChevronDown className={cx("relative size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}
+            className="absolute top-full left-1/2 z-40 mt-3 w-80 -translate-x-1/2 rounded-2xl border border-line bg-surface p-1.5 shadow-[var(--shadow-float)]">
+            {EVIDENCE.map(({ href, label, icon: Icon, hint }) => (
+              <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={isActive(href) ? "page" : undefined}
+                className={cx("flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-surface-2", isActive(href) && "bg-surface-2")}>
+                <Icon className={cx("mt-0.5 size-4 shrink-0", isActive(href) ? "text-accent" : "text-ink-3")} aria-hidden />
+                <span>
+                  <span className="block text-[14px] text-ink">{label}</span>
+                  <span className="mt-0.5 block text-[12.5px] leading-snug text-ink-3">{hint}</span>
+                </span>
+              </Link>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 
@@ -191,6 +239,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
               </li>
             );
           })}
+          <li><EvidenceMenu /></li>
         </ul>
       </nav>
 

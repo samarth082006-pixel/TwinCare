@@ -23,3 +23,11 @@ test("mobile navigation drawer", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Digital Twin" })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Navigation" })).toHaveCount(0);
 });
+test("evidence pages open from the Evidence menu", async ({ page }) => {
+  await page.goto("/dashboard");
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  await expect(nav.getByRole("link", { name: "Experiment Studio" })).toHaveCount(0);
+  await nav.getByRole("button", { name: "Evidence" }).click();
+  await page.getByRole("link", { name: /Resilience Reports/ }).click();
+  await expect(page).toHaveURL(/\/reports$/);
+});
