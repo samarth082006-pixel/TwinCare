@@ -14,17 +14,50 @@ export class ApiError extends Error {
   }
 }
 
+// Free-tier hosts put the API to sleep when idle; the first request can take up to a minute while it
+// wakes. Reads are retried through that window. Writes are retried only when the request never
+// reached the server (network error), so an action is never applied twice.
+const WAKE_STATUSES = new Set([502, 503, 504]);
+const RETRY_DELAYS_MS = [1500, 3000, 5000, 8000, 10000, 12000, 15000];
+
+const wakeListeners = new Set<(waking: boolean) => void>();
+let waking = false;
+function setWaking(v: boolean) {
+  if (waking === v) return;
+  waking = v;
+  wakeListeners.forEach((l) => l(v));
+}
+/** Subscribe to "the backend is waking up" (true while a request is being retried). */
+export function onBackendWaking(fn: (waking: boolean) => void) {
+  wakeListeners.add(fn);
+  fn(waking);
+  return () => { wakeListeners.delete(fn); };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}${path}`, {
-      ...init,
-      headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
-      cache: "no-store",
-    });
-  } catch {
-    throw new ApiError(0, "network", `Cannot reach the TWINCARE backend at ${API_URL}.`);
+  const method = (init?.method || "GET").toUpperCase();
+  const idempotent = method === "GET";
+  let res: Response | null = null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(`${API_URL}${path}`, {
+        ...init,
+        headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+        cache: "no-store",
+      });
+      if (!(idempotent && WAKE_STATUSES.has(res.status)) || attempt >= RETRY_DELAYS_MS.length) break;
+    } catch {
+      if (attempt >= RETRY_DELAYS_MS.length) {
+        setWaking(false);
+        throw new ApiError(0, "network", "Cannot reach the TWINCARE server. Check your connection and try again.");
+      }
+    }
+    setWaking(true);
+    await sleep(RETRY_DELAYS_MS[attempt]);
   }
+  setWaking(false);
   if (!res.ok) {
     let body: { error?: { code?: string; message?: string; details?: unknown } } = {};
     try {

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-for (const path of ["/dashboard", "/digital-twin", "/scenarios", "/agents", "/adversarial-arena", "/optimisation", "/experiments", "/reports"]) {
+for (const path of ["/dashboard", "/digital-twin", "/scenarios", "/optimisation", "/experiments", "/reports", "/settings", "/docs"]) {
   test(`no console errors on ${path}`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -7,6 +7,12 @@ for (const path of ["/dashboard", "/digital-twin", "/scenarios", "/agents", "/ad
     await page.goto(path);
     await page.waitForTimeout(3500);
     expect(errors).toEqual([]);
+  });
+}
+for (const old of ["/agents", "/adversarial-arena"]) {
+  test(`${old} now leads to the Scenario Laboratory`, async ({ page }) => {
+    await page.goto(old);
+    await expect(page).toHaveURL(/\/scenarios$/);
   });
 }
 test("mobile navigation drawer", async ({ page }) => {

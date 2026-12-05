@@ -2,13 +2,14 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity, Bell, BookOpen, Bot, ChevronsLeft, ChevronsRight, FileText, FlaskConical, Info, LayoutDashboard, Menu, Network,
-  Settings, SlidersHorizontal, Swords, UserRound,
+  Activity, Bell, BookOpen, ChevronsLeft, ChevronsRight, FileText, FlaskConical, Info, LayoutDashboard, Menu, Network,
+  Settings, SlidersHorizontal, UserRound,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { STRATEGY_LABEL } from "@/lib/format";
+import { onBackendWaking } from "@/lib/api";
 import { useTwin } from "@/lib/twin-context";
 import { cx, StatusBadge } from "./ui";
 
@@ -19,8 +20,6 @@ const GROUPS = [
   ] },
   { label: "Run", items: [
     { href: "/scenarios", label: "Scenario Laboratory", icon: SlidersHorizontal },
-    { href: "/agents", label: "Agent Command Centre", icon: Bot },
-    { href: "/adversarial-arena", label: "Adversarial Arena", icon: Swords },
     { href: "/optimisation", label: "Optimisation", icon: Activity },
   ] },
   { label: "Evidence", items: [
@@ -156,7 +155,9 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   const { overview, health, healthError } = useTwin();
   const active = overview?.active_simulation;
   const running = overview?.running_simulations || [];
-  const backend = healthError ? "offline" : health ? health.status : "connecting";
+  const [waking, setWaking] = useState(false);
+  useEffect(() => onBackendWaking(setWaking), []);
+  const backend = waking ? "waking" : healthError ? "offline" : health ? health.status : "connecting";
   return (
     <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-line bg-surface px-4 lg:px-8">
       <button onClick={onMenu} aria-label="Open navigation" className="-ml-1 flex size-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink lg:hidden"><Menu className="size-5" /></button>
@@ -180,9 +181,9 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           <span className={cx("size-2 rounded-full", running.length ? "animate-pulse bg-accent" : active ? "bg-ok" : "bg-line-strong")} aria-hidden />
           {running.length > 0 ? `${running.length} simulation${running.length > 1 ? "s" : ""} running` : active ? "Run complete" : "No run loaded"}
         </span>
-        <span className="flex items-center gap-2 text-[13px] text-ink-2" role="status" title={backend === "ok" ? "Backend connected" : undefined}>
-          <span className={cx("size-2 rounded-full", backend === "ok" ? "bg-ok" : backend === "offline" ? "bg-crit" : "bg-warn")} aria-hidden />
-          <span className={backend === "ok" ? "sr-only" : ""}>{backend === "ok" ? "Backend connected" : backend === "offline" ? "Backend offline" : backend === "connecting" ? "Connecting" : "Backend degraded"}</span>
+        <span className="flex items-center gap-2 text-[13px] text-ink-2" role="status" title={backend === "ok" ? "Server connected" : undefined}>
+          <span className={cx("size-2 rounded-full", backend === "ok" ? "bg-ok" : backend === "offline" ? "bg-crit" : cx("bg-warn", backend === "waking" && "animate-pulse"))} aria-hidden />
+          <span className={backend === "ok" ? "sr-only" : ""}>{backend === "ok" ? "Server connected" : backend === "waking" ? "Starting the server, this can take a minute" : backend === "offline" ? "Server unreachable" : backend === "connecting" ? "Connecting" : "Server degraded"}</span>
           {backend === "ok" && <span className="hidden lg:inline">Live</span>}
         </span>
         <Notifications />

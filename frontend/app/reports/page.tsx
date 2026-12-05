@@ -13,12 +13,12 @@ export default function Reports() {
     <>
       <PageHeader
         title="Resilience Reports"
-        description="Fifteen-section reports generated only from stored experiment and arena records. Every number links back to a simulation run."
-        actions={<><Button href="/experiments">From an experiment</Button><Button href="/adversarial-arena">From an arena run</Button></>}
+        description="Reports built only from recorded experiments and Red / Blue exercises. Every number comes from a simulation run."
+        actions={<><Button href="/experiments">From an experiment</Button><Button href="/scenarios">From a Red / Blue exercise</Button></>}
       />
       <Card bodyClass="p-0">
         {list.error ? <div className="p-4"><ErrorState message={list.error} onRetry={list.reload} /></div> : !list.data ? <div className="px-4"><Loading /></div> : list.data.length === 0 ? (
-          <div className="p-4"><Empty title="No reports yet">Generate one from a completed experiment in Experiment Studio, or from a completed run in the Adversarial Arena.</Empty></div>
+          <div className="p-4"><Empty title="No reports yet">Generate one from a completed experiment in Experiment Studio, or from a finished Red / Blue exercise in the Scenario Laboratory.</Empty></div>
         ) : (
           <Table head={["Report", "Source", "Generated", ""]}>
             {list.data.map((r) => (
@@ -27,7 +27,7 @@ export default function Reports() {
                   <Link href={`/reports/${r.id}`} className="font-medium text-ink hover:text-accent">{r.title}</Link>
                   {r.summary && <p className="mt-0.5 line-clamp-2 max-w-3xl text-[12px] text-ink-3">{r.summary}</p>}
                 </Td>
-                <Td><Tag>{r.kind === "experiment" ? "Experiment" : "Adversarial Arena"}</Tag></Td>
+                <Td><Tag>{r.kind === "experiment" ? "Experiment" : "Red / Blue exercise"}</Tag></Td>
                 <Td className="whitespace-nowrap text-ink-3">{when(r.generated_at)}</Td>
                 <Td><Button size="sm" href={`/reports/${r.id}`}>Open</Button></Td>
               </tr>

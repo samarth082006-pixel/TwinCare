@@ -14,11 +14,6 @@ import { useTwin } from "@/lib/twin-context";
 import { api } from "@/lib/api";
 import type { Experiment, NetworkView, Simulation } from "@/lib/types";
 
-const AGENT_NAMES: Record<string, string> = {
-  population: "Population", hospital: "Hospital", supply: "Supply Chain", mobility: "Mobility",
-  red_team: "Red Team", defence: "Defence", evaluator: "Scientific Evaluator",
-};
-
 const STATUS: Record<string, { label: string; text: string; ink: string; Icon: typeof CheckCircle2 }> = {
   normal: { label: "Normal", ink: "text-ok-ink", Icon: CheckCircle2, text: "No facility critical, no shortages and no unmet demand in the last 6 simulated hours." },
   under_pressure: { label: "Under pressure", ink: "text-warn-ink", Icon: AlertTriangle, text: "Three or more facilities above 90% occupancy, a supply shortage, a waiting queue above 10, or some unmet demand." },
@@ -60,7 +55,7 @@ export default function Dashboard() {
       <PageHeader
         title="Overview"
         description={active
-          ? <>The twin is showing <span className="text-ink">{active.scenario_name}</span> under {STRATEGY_LABEL[active.strategy]?.toLowerCase()}, seed {active.random_seed}, at hour {ov.view.hour}.</>
+          ? <>The twin is showing <span className="text-ink">{active.scenario_name}</span> under {STRATEGY_LABEL[active.strategy]?.toLowerCase()}, at hour {ov.view.hour}.</>
           : "The synthetic Bengaluru network before any disruption. Launch a scenario to put it under load."}
         actions={
           <>
@@ -120,7 +115,7 @@ export default function Dashboard() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2" title="Emergency demand" subtitle={active ? `${active.scenario_name} · seed ${active.random_seed}` : "Baseline synthetic demand. Run a scenario to see a timeline."}
+        <Card className="xl:col-span-2" title="Emergency demand" subtitle={active ? active.scenario_name : "Baseline synthetic demand. Run a scenario to see a timeline."}
           actions={<Segmented label="Demand view" value={demandView} onChange={setDemandView} options={[{ value: "timeline", label: "Timeline" }, { value: "zones", label: "By zone" }]} />}>
           {demandView === "timeline" ? (
             <ChartFrame title="Arrivals and unmet demand per simulated hour" unit="demand units" height={260}
@@ -202,22 +197,31 @@ export default function Dashboard() {
           </ul>
         </Card>
 
-        <Card title="Agent activity" subtitle="Latest decision per agent" actions={<Link href="/agents" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Command centre <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
-          <ul className="flex flex-col divide-y divide-line">
-            {Object.entries(AGENT_NAMES).map(([id, name]) => {
-              const state = ov.agents[id]?.state || "idle";
-              const dec = ov.recent_decisions.find((d) => d.agent_id === id);
-              return (
-                <li key={id} className="py-2.5 text-[13px] first:pt-0 last:pb-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-ink">{name}</span>
-                    <StatusBadge status={state} />
-                  </div>
-                  {dec && <p className="mt-1 line-clamp-2 text-[12px] leading-snug text-ink-3">{dec.explanation}</p>}
-                </li>
-              );
-            })}
-          </ul>
+        <Card title="Red / Blue exercise" subtitle="Red Team finds the problems, Blue Team proposes fixes"
+          actions={<Link href={ov.latest_exercise ? `/scenarios?exercise=${ov.latest_exercise.id}` : "/scenarios"} className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Open <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
+          {!ov.latest_exercise ? (
+            <p className="text-[13px] text-ink-3">No exercises yet. In the <Link href="/scenarios" className="text-accent hover:underline">Scenario Laboratory</Link>, start one on any scenario or let the Red Team design an emergency.</p>
+          ) : (() => {
+            const x = ov.latest_exercise;
+            return (
+              <div className="flex flex-col gap-4 text-[13px]">
+                <div>
+                  <div className="truncate font-medium text-ink">{x.scenario_name}</div>
+                  <div className="mt-0.5 text-[12px] text-ink-3">{when(x.started_at)}</div>
+                </div>
+                <dl className="grid grid-cols-3 gap-3">
+                  <div><dt className="text-[12px] text-ink-3">Problems found</dt><dd className="num mt-0.5 text-[20px] leading-7 text-ink">{x.problems}</dd></div>
+                  <div><dt className="text-[12px] text-ink-3">Critical</dt><dd className={`num mt-0.5 text-[20px] leading-7 ${x.critical ? "text-crit-ink" : "text-ink"}`}>{x.critical}</dd></div>
+                  <div><dt className="text-[12px] text-ink-3">Fixes proposed</dt><dd className="num mt-0.5 text-[20px] leading-7 text-ink">{x.fixes}</dd></div>
+                </dl>
+                <div className="border-t border-line pt-3 text-ink-2">
+                  {x.status === "completed" && x.solved + x.reduced > 0 ? <>Fixes tested: <span className="text-ok-ink">{x.solved} solved</span>, {x.reduced} reduced.</>
+                    : x.status === "awaiting_approval" ? "Waiting for you to choose which fixes to test."
+                    : <StatusBadge status={x.status} />}
+                </div>
+              </div>
+            );
+          })()}
         </Card>
       </div>
 
@@ -232,7 +236,7 @@ export default function Dashboard() {
                 <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 text-[13px] first:pt-0 last:pb-0">
                   <span className="min-w-0">
                     <Link href={`/digital-twin`} onClick={() => api.post(`/api/simulations/${s.id}/activate`).then(reloadOverview, () => {})} className="block truncate text-ink hover:text-accent">{s.scenario_name}</Link>
-                    <span className="block text-[12px] text-ink-3">{STRATEGY_LABEL[s.strategy] || s.strategy} · seed {s.random_seed} · {when(s.completed_at || s.started_at)}</span>
+                    <span className="block text-[12px] text-ink-3">{STRATEGY_LABEL[s.strategy] || s.strategy} · {when(s.completed_at || s.started_at)}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-3">
                     {s.metrics && <span className="num text-[12px] text-ink-3">{s.metrics.unmet_demand} unmet</span>}

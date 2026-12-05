@@ -45,7 +45,7 @@ export function useApi<T>(path: string | null, pollMs?: number | null): Resource
   };
 }
 
-/** Subscribe to a server-sent-events job stream. */
+/** Follow a background job: server-sent events, falling back to polling if the stream drops. */
 export function useJobStream<T = Record<string, unknown>>(path: string | null, onEnd?: () => void) {
   const [last, setLast] = useState<{ path: string; value: T } | null>(null);
   const endRef = useRef(onEnd);
@@ -54,6 +54,26 @@ export function useJobStream<T = Record<string, unknown>>(path: string | null, o
   });
   useEffect(() => {
     if (!path) return;
+    let ended = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      endRef.current?.();
+    };
+    // "/api/jobs/{id}/stream" and "/api/simulations/{id}/stream" both report through the job "{id}".
+    const jobId = path.split("/").slice(-2, -1)[0];
+    const poll = async () => {
+      if (ended) return;
+      try {
+        const p = await api.get<T & { status?: string }>(`/api/jobs/${jobId}`);
+        setLast({ path, value: p });
+        if (p.status === "completed" || p.status === "failed") return end();
+      } catch {
+        return end(); // job unknown (e.g. the server restarted): let the caller read the stored record
+      }
+      timer = setTimeout(poll, 2000);
+    };
     const es = new EventSource(`${API_URL}${path}`);
     es.onmessage = (ev) => {
       try {
@@ -64,13 +84,17 @@ export function useJobStream<T = Record<string, unknown>>(path: string | null, o
     };
     es.addEventListener("end", () => {
       es.close();
-      endRef.current?.();
+      end();
     });
     es.onerror = () => {
       es.close();
-      endRef.current?.();
+      if (!ended) timer = setTimeout(poll, 1000);
     };
-    return () => es.close();
+    return () => {
+      ended = true;
+      es.close();
+      clearTimeout(timer);
+    };
   }, [path]);
   return last && last.path === path ? last.value : null;
 }

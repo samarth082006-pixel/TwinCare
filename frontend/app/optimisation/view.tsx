@@ -79,7 +79,7 @@ export default function Optimisation() {
             <Field label="Network state" htmlFor="opt-sim" hint="A recorded simulation state, or the initial state.">
               <select id="opt-sim" className={inputCls} value={simId} onChange={(e) => setSimId(e.target.value)}>
                 <option value="">Initial network state</option>
-                {completed.map((s) => <option key={s.id} value={s.id}>{s.scenario_name} · {STRATEGY_LABEL[s.strategy]} · seed {s.random_seed}</option>)}
+                {completed.map((s) => <option key={s.id} value={s.id}>{s.scenario_name} · {STRATEGY_LABEL[s.strategy]}</option>)}
               </select>
             </Field>
             {simId && (

@@ -57,11 +57,6 @@ class SimulationRunIn(BaseModel):
     label: str = Field("", max_length=80)
 
 
-class AgentAnalyseIn(BaseModel):
-    simulation_id: str
-    use_llm: bool = True
-
-
 class OptimisationRunIn(BaseModel):
     simulation_id: Optional[str] = Field(None, description="Use a recorded state; omit for the initial network state")
     hour: Optional[int] = Field(None, ge=0, description="Snapshot hour; omit for the most stressed hour")
@@ -92,6 +87,10 @@ class ArenaRunIn(BaseModel):
     random_seed: Optional[int] = Field(None, ge=0, le=2**31 - 1)
 
 
+class FixChoiceIn(BaseModel):
+    fix_ids: Optional[list[str]] = Field(None, max_length=40, description="Blue Team fixes to test; all fixes when omitted")
+
+
 class ReportCreateIn(BaseModel):
-    source_kind: Literal["experiment", "arena"]
+    source_kind: Literal["experiment", "exercise", "arena"]
     source_id: str

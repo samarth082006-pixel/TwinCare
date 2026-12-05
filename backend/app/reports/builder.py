@@ -148,8 +148,6 @@ def build_arena_report(run: dict[str, Any]) -> dict[str, Any]:
     scenario = repo.get("scenarios", run["scenario_id"]) or {}
     atk = repo.get("simulations", run["attack_simulation_id"])
     dfn = repo.get("simulations", run.get("defended_simulation_id")) if run.get("defended_simulation_id") else None
-    decisions = [repo.get("agent_decisions", d) for d in run.get("decision_ids", [])]
-    decisions = [d for d in decisions if d]
     data = repo.get("simulation_data", run["attack_simulation_id"]) or {"propagation": []}
     from collections import Counter
 
@@ -159,28 +157,33 @@ def build_arena_report(run: dict[str, Any]) -> dict[str, Any]:
     for r in comp:
         if r["metric"] in KEY_METRICS and r["difference"] is not None:
             u = METRIC_DEFS[r["metric"]]["unit"]
-            lines.append(f"{METRIC_DEFS[r['metric']]['label']}: {_fmt(r['attack'], u)} under attack, {_fmt(r['defended'], u)} defended.")
-    summary = (f"Adversarial run on '{scenario.get('name')}' (seed {run['seed']}). The attack produced {len(prop)} failure-propagation records "
-               f"with maximum cascade depth {max((p['depth'] for p in prop), default=0)}. "
-               + (f"The Defence plan (strategy '{run['defence_plan']['strategy']}') was executed in a separate run on the same seed. " if dfn else "The Defence plan has not been executed. ")
-               + "Single paired run: differences are descriptive, not statistical.")
+            lines.append(f"{METRIC_DEFS[r['metric']]['label']}: {_fmt(r['attack'], u)} in the emergency, {_fmt(r['defended'], u)} with fixes.")
+    problems, fixes = run.get("problems") or [], run.get("fixes") or []
+    chosen = set(run.get("chosen_fixes") or [])
+    outcomes = Counter(p.get("outcome") for p in problems if p.get("outcome"))
+    summary = (f"Exercise on '{scenario.get('name')}'. The Red Team found {len(problems)} problems "
+               f"({sum(p['severity'] == 'critical' for p in problems)} critical) in the emergency run, where every hospital worked on its own. "
+               f"The Blue Team proposed {sum(f['within_limits'] for f in fixes)} fixes within the safety limits. "
+               + (f"{len(chosen)} were tested on the same emergency: {outcomes.get('solved', 0)} problems solved, {outcomes.get('reduced', 0)} reduced, "
+                  f"{outcomes.get('unchanged', 0)} unchanged, {outcomes.get('worse', 0)} worse. " if dfn else "The fixes have not been tested yet. ")
+               + "One run each: differences are descriptive, not statistical.")
     sections = [
         {"key": "executive_summary", "title": "1. Executive summary", "text": summary, "findings": [{"text": t} for t in lines]},
-        {"key": "identification", "title": "2. Run identification", "data": {"arena_run_id": run["id"], "started_at": run["started_at"],
+        {"key": "identification", "title": "2. Run identification", "data": {"exercise_id": run["id"], "started_at": run["started_at"],
                                                                              "completed_at": run.get("completed_at"), "scenario_id": run["scenario_id"]}},
         {"key": "scenario", "title": "3. Scenario description", "data": {"name": scenario.get("name"), "description": scenario.get("description"),
                                                                         "origin": scenario.get("origin"), "red_team_rationale": scenario.get("red_team_rationale")}},
         {"key": "initial_conditions", "title": "4. Initial network conditions", "data": _initial_conditions()},
         {"key": "disruptions", "title": "5. Disruptions introduced", "data": _disruptions(scenario)},
         {"key": "methodology", "title": "6. Simulation methodology", "data": {
-            "design": "Attack run under the independent baseline; agents analyse it; the validated Defence plan is executed in a second run with the same seed.",
+            "design": "The emergency is run with every hospital working on its own. The Red Team lists the problems from that run; the Blue Team proposes fixes "
+                      "within fixed safety limits; the chosen fixes are applied in a second run of the same emergency with the same random draws, and every problem is re-measured.",
             "assumptions": MODEL_ASSUMPTIONS}},
-        {"key": "agents", "title": "7. AI agents activated", "data": {"agents": AGENTS, "decisions_referenced": [
-            {"agent": d["agent_id"], "status": d["execution_status"], "explanation": d["explanation"]} for d in decisions],
-            "llm_narrative": run.get("llm")}},
-        {"key": "proposals", "title": "8. Intervention proposals", "data": [
-            {"agent": d["agent_id"], "action": d["proposed_action"], "status": d["execution_status"]} for d in decisions if d.get("proposed_action")]},
-        {"key": "executed", "title": "9. Executed interventions", "data": run.get("defence_plan") if dfn else None},
+        {"key": "agents", "title": "7. Red Team findings", "data": [
+            {k: p.get(k) for k in ("id", "severity", "area", "title", "evidence", "before", "after", "outcome")} for p in problems]},
+        {"key": "proposals", "title": "8. Blue Team fixes", "data": [
+            {k: f.get(k) for k in ("id", "area", "title", "detail", "limit", "addresses", "within_limits")} | {"tested": f["id"] in chosen} for f in fixes]},
+        {"key": "executed", "title": "9. Fixes applied in the test run", "data": run.get("applied_plan") if dfn else None},
         {"key": "comparison", "title": "10. Strategy comparison", "data": {"rows": comp, "note": run.get("comparison_note")}},
         {"key": "metrics", "title": "11. Performance metrics", "data": {"attack": atk.get("metrics") if atk else None, "defended": dfn.get("metrics") if dfn else None}},
         {"key": "equity", "title": "12. Access-equity analysis", "data": {"attack": atk.get("zone_metrics") if atk else None, "defended": dfn.get("zone_metrics") if dfn else None}},
@@ -192,7 +195,7 @@ def build_arena_report(run: dict[str, Any]) -> dict[str, Any]:
                                                                             "scenario_config": {k: scenario.get(k) for k in ("disruption_events", "simulation_duration")},
                                                                             "network_seed": twin.base_network()["seed"]}},
     ]
-    return {"id": f"rep_{uuid.uuid4().hex[:10]}", "kind": "arena", "source_id": run["id"], "title": f"Adversarial resilience report: {scenario.get('name')}",
+    return {"id": f"rep_{uuid.uuid4().hex[:10]}", "kind": "arena", "source_id": run["id"], "title": f"Exercise report: {scenario.get('name')}",
             "scenario_id": run["scenario_id"], "status": "completed", "generated_at": utcnow(), "sections": sections}
 
 
@@ -209,7 +212,7 @@ def experiment_csv(exp: dict[str, Any]) -> str:
 def arena_csv(run: dict[str, Any]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["arena_run_id", "metric", "attack", "defended", "difference"])
+    w.writerow(["exercise_id", "metric", "emergency", "with_fixes", "difference"])
     for r in run.get("comparison") or []:
         w.writerow([run["id"], r["metric"], r["attack"], r["defended"], r["difference"]])
     return buf.getvalue()

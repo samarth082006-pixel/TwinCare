@@ -8,11 +8,10 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     id: "journey", title: "Getting started",
     body: (
       <ol className="list-decimal space-y-1 pl-5">
-        <li>Scenario Laboratory: pick a template (for example Heatwave), adjust disruptions, validate and save.</li>
-        <li>Launch it with a strategy and seed. Progress streams live; the twin then shows the recorded state.</li>
-        <li>Digital Twin: scrub through simulated hours and select entities to see why their status changed.</li>
-        <li>Agent Command Centre: run the seven agents on the completed simulation.</li>
-        <li>Experiment Studio: compare strategies over paired seeds; generate a report from the results.</li>
+        <li>Scenario Laboratory: pick a template (for example Heatwave) and adjust the disruptions, or let the Red Team design an emergency.</li>
+        <li>Start a Red / Blue exercise. The Red Team lists what went wrong in the emergency; the Blue Team proposes fixes. Choose the fixes to test and compare before and after.</li>
+        <li>Or run a scenario once and watch it in the Digital Twin: scrub through simulated hours and select places to see why their status changed.</li>
+        <li>Experiment Studio: repeat a scenario many times to compare strategies; generate a report from the results.</li>
         <li>Resilience Reports: read, print, or export CSV/JSON. Reports persist across refreshes.</li>
       </ol>
     ),
@@ -58,9 +57,13 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     ),
   },
   {
-    id: "agents", title: "Agents",
+    id: "agents", title: "Red Team and Blue Team",
     body: (
-      <p>Population, Hospital, Supply Chain and Mobility agents read the recorded state in parallel; the Red Team looks for weaknesses; Defence merges proposals into one plan whose items are bound-checked (surge ≤ 15% of beds, redeployment ≤ 10% of staff, ≤ 6 ambulance moves) and rejected, never clipped, if out of bounds; the Scientific Evaluator checks data integrity and claims. Agents are deterministic. An optional LLM, enabled only when the server has an API key, can summarise the records in words.</p>
+      <>
+        <p>The Red Team reads the emergency run, in which every hospital works on its own, and lists the problems it finds: hospitals over safe capacity or short of staff or supplies, areas where patients could not be admitted or no ambulance was free, roads cut off, and failures that spread from one facility to another. Each problem carries the number it was found with.</p>
+        <p className="mt-2">The Blue Team proposes fixes for those problems: coordinating admissions across hospitals, surge beds, moving staff or ambulances, and sharing supplies. Fixes must stay within fixed safety limits (surge beds at most 15% of a hospital&apos;s beds, at most 10% of a hospital&apos;s staff moved, at most 6 ambulances moved); a fix outside them is rejected, never trimmed to fit.</p>
+        <p className="mt-2">When you test the fixes, the same emergency runs again with the same random events, and every problem is measured again the same way. Whether a problem was solved is decided by that measurement, not by the teams.</p>
+      </>
     ),
   },
   {

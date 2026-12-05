@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Download, Printer } from "lucide-react";
 import { useParams } from "next/navigation";
-import { DataView } from "@/components/decision";
+import { DataView } from "@/components/data-view";
 import { Button, ErrorState, Loading, StatusBadge, Table, Td, Tag } from "@/components/ui";
 import { API_URL } from "@/lib/api";
 import { metric, STRATEGY_COLOR, when } from "@/lib/format";
@@ -27,9 +27,9 @@ export default function ReportView() {
         </div>
       </div>
       <header className="mb-6 border-b border-line pb-4">
-        <div className="mb-2 flex flex-wrap gap-2"><Tag>{r.kind === "experiment" ? "Experiment report" : "Adversarial Arena report"}</Tag><Tag tone="info">Synthetic data</Tag></div>
+        <div className="mb-2 flex flex-wrap gap-2"><Tag>{r.kind === "experiment" ? "Experiment report" : "Red / Blue exercise report"}</Tag><Tag tone="info">Synthetic data</Tag></div>
         <h1 className="text-[24px] font-medium tracking-[-0.01em]">{r.title}</h1>
-        <p className="mt-1 text-[13px] text-ink-3">Report {r.id} · generated {when(r.generated_at)} · source {r.source_id}</p>
+        <p className="mt-1 text-[13px] text-ink-3">Generated {when(r.generated_at)}</p>
       </header>
       <nav className="no-print mb-6 rounded-xl border border-line bg-surface p-3" aria-label="Report sections">
         <ol className="grid grid-cols-1 gap-x-6 gap-y-1 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
@@ -82,12 +82,12 @@ function SectionData({ s }: { s: ReportSection }) {
       </div>
     );
   }
-  // Arena comparison rows.
+  // Exercise comparison rows.
   if (s.key === "comparison" && d && !Array.isArray(d) && Array.isArray((d as { rows?: unknown }).rows)) {
     const rows = (d as { rows: { metric: string; attack: number | null; defended: number | null; difference: number | null }[]; note?: string });
     return (
       <div className="rounded-xl border border-line bg-surface">
-        <Table head={["Metric", "Attack", "Defended", "Difference"]} dense>
+        <Table head={["Metric", "Emergency", "With fixes", "Difference"]} dense>
           {rows.rows.map((c) => (
             <tr key={c.metric}><Td>{c.metric.replace(/_/g, " ")}</Td><Td num>{metric(c.metric, c.attack)}</Td><Td num>{metric(c.metric, c.defended)}</Td>
               <Td num>{c.difference == null ? "–" : `${c.difference > 0 ? "+" : ""}${metric(c.metric, c.difference)}`}</Td></tr>
@@ -111,6 +111,30 @@ function SectionData({ s }: { s: ReportSection }) {
           ))}
         </Table>
       </div>
+    );
+  }
+  // Exercise: Red Team findings and Blue Team fixes.
+  if (s.key === "agents" && Array.isArray(d)) {
+    const ps = d as { id: string; severity: string; area: string; title: string; evidence: string; outcome?: string | null }[];
+    return (
+      <ul className="space-y-2 text-[13px]">{ps.map((x) => (
+        <li key={x.id} className="rounded-lg border border-line px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2"><span className="num text-ink-3">{x.id}</span><span className="font-medium text-ink">{x.title}</span><StatusBadge status={x.severity === "warning" ? "warning" : x.severity === "critical" ? "critical" : "degraded"} label={x.severity} />{x.outcome && <Tag>{x.outcome}</Tag>}</div>
+          <p className="mt-1 text-ink-2">{x.evidence}</p>
+        </li>))}
+      </ul>
+    );
+  }
+  if (s.key === "proposals" && Array.isArray(d) && d.length && typeof d[0] === "object" && d[0] && "addresses" in d[0]) {
+    const fs = d as { id: string; title: string; detail: string; limit: string; addresses: string[]; within_limits: boolean; tested: boolean }[];
+    return (
+      <ul className="space-y-2 text-[13px]">{fs.map((x) => (
+        <li key={x.id} className="rounded-lg border border-line px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2"><span className="num text-ink-3">{x.id}</span><span className="font-medium text-ink">{x.title}</span>{x.tested && <Tag tone="info">tested</Tag>}{!x.within_limits && <Tag tone="crit">rejected</Tag>}</div>
+          <p className="mt-1 text-ink-2">{x.detail}</p>
+          <p className="mt-1 text-[12px] text-ink-3">Limit: {x.limit}{x.addresses.length > 0 && <> · targets {x.addresses.join(", ")}</>}</p>
+        </li>))}
+      </ul>
     );
   }
   if (s.key === "agents" && d && !Array.isArray(d)) {

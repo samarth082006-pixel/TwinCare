@@ -13,7 +13,6 @@
     "prebuild": "node scripts/copy-maplibre-worker.mjs"
   },
   "dependencies": {
-    "@xyflow/react": "^13.0.3",
     "d3-delaunay": "^6.0.6",
     "framer-motion": "^15.0.1",
     "lucide-react": "^1.88.0",

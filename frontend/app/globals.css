@@ -173,4 +173,3 @@ text.map-hit:hover tspan:first-child { text-decoration: underline; text-underlin
 .tw-marker.is-selected { z-index: 6; }
 
 /* React Flow follows the OS colour scheme by default; keep it on the app's surfaces instead. */
-.react-flow { --xy-background-color: transparent; background: transparent; }

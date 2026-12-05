@@ -9,16 +9,15 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from app.agents.llm import llm_available, llm_provider
-from app.agents.specialists import AGENTS
 from app.core.config import SIMULATION_MODEL_VERSION, settings
 from app.database.repository import get_repo, utcnow
 from app.experiments import runner
 from app.reports import builder
 from app.schemas.api import (
-    AgentAnalyseIn, ArenaRunIn, ExperimentRunIn, Health, OptimisationRunIn, RedTeamIn, ReportCreateIn, SimulationRunIn,
+    ArenaRunIn, ExperimentRunIn, FixChoiceIn, Health, OptimisationRunIn, RedTeamIn, ReportCreateIn, SimulationRunIn,
 )
 from app.schemas.scenario import Scenario, ScenarioIn, ValidationResult
-from app.services import agents_service, arena, jobs, simulations, twin
+from app.services import arena, jobs, simulations, twin
 from app.services.optimisation_service import run_optimisation
 from app.simulation.scenarios import DISRUPTION_INFO, TARGET_KIND, TEMPLATES, validate_scenario
 
@@ -120,17 +119,20 @@ def overview():
         "summary": twin.summary(v), "alerts": twin.alerts(v), "view": v["view"], "series": series,
         "active_simulation": active and {k: active.get(k) for k in ("id", "scenario_name", "strategy", "status", "completed_at", "metrics", "duration", "random_seed")},
         "running_simulations": [{k: s.get(k) for k in ("id", "scenario_name", "strategy", "started_at")} for s in running],
-        "agents": agents_service.agent_states(),
-        "recent_decisions": [_decision_brief(d) for d in repo.list("agent_decisions", limit=7)],
-        "counts": {c: repo.count(c) for c in ("scenarios", "simulations", "experiments", "reports", "arena_runs")},
+        "latest_exercise": next((_exercise_brief(r) for r in repo.list("arena_runs", limit=1)), None),
+        "counts": {c: repo.count(c) for c in ("scenarios", "simulations", "experiments", "reports")} | {"exercises": repo.count("arena_runs")},
         "latest_report": next(iter(repo.list("reports", limit=1)), None) and _report_brief(repo.list("reports", limit=1)[0]),
         "hospitals": [{k: h.get(k) for k in ("id", "name", "facility_type", "total_beds", "effective_beds", "occupied_beds", "available_beds", "occupancy_ratio", "operational_status")} for h in v["hospitals"]],
         "zones": [{k: z.get(k) for k in ("id", "name", "demand_rate", "current_demand_rate", "demand_multiplier", "vulnerability_score", "arrivals_last_hour", "unmet_last_hour")} for z in v["zones"]],
     }
 
 
-def _decision_brief(d):
-    return {k: d.get(k) for k in ("id", "agent_id", "simulation_id", "timestamp", "execution_status", "explanation")}
+def _exercise_brief(r):
+    probs = r.get("problems") or []
+    return {k: r.get(k) for k in ("id", "scenario_id", "scenario_name", "status", "started_at", "completed_at")} | {
+        "problems": len(probs), "critical": sum(p["severity"] == "critical" for p in probs),
+        "fixes": sum(f["within_limits"] for f in r.get("fixes") or []),
+        "solved": sum(p.get("outcome") == "solved" for p in probs), "reduced": sum(p.get("outcome") == "reduced" for p in probs)}
 
 
 def _report_brief(r):
@@ -401,33 +403,8 @@ async def job_stream(job_id: str, request: Request):
     return StreamingResponse(_sse(job_id, request), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
-# ----------------------------------------------------------------- agents
-@router.get("/agents", tags=["agents"])
-def agents():
-    states = agents_service.agent_states()
-    return [a | states.get(a["id"], {}) | {"llm": llm_available()} for a in AGENTS]
-
-
-@router.get("/agents/activity", tags=["agents"])
-def agent_activity(limit: int = Query(50, ge=1, le=500), simulation_id: Optional[str] = None):
-    return get_repo().list("agent_decisions", ref=simulation_id, limit=limit)
-
-
-@router.post("/agents/analyse", tags=["agents"])
-def agents_analyse(body: AgentAnalyseIn):
-    rec = _get("simulations", "Simulation", body.simulation_id)
-    if rec["status"] != "completed":
-        raise APIError(409, "not_ready", "Agents can only analyse a completed simulation.")
-    return agents_service.analyse(body.simulation_id, body.use_llm)
-
-
-@router.get("/agents/decisions/{decision_id}", tags=["agents"])
-def agent_decision(decision_id: str):
-    return _get("agent_decisions", "Decision", decision_id)
-
-
-# ----------------------------------------------------------------- adversarial arena
-@router.post("/arena/red-team", status_code=202, tags=["arena"])
+# ----------------------------------------------------------------- exercises (Red Team / Blue Team)
+@router.post("/exercises/red-team", status_code=202, tags=["exercises"])
 def red_team(body: RedTeamIn):
     job_id = simulations.new_id("redteam")
 
@@ -435,12 +412,12 @@ def red_team(body: RedTeamIn):
         sc = arena.red_team_generate(body.random_seed, progress_id=job_id)
         jobs.set_progress(job_id, scenario_id=sc["id"])
 
-    jobs.submit(job_id, work, lambda e: agents_service.set_state("red_team", "failed"))
+    jobs.submit(job_id, work, lambda e: None)
     return {"job_id": job_id, "status": "queued"}
 
 
-@router.post("/arena/runs", status_code=202, tags=["arena"])
-def arena_run(body: ArenaRunIn):
+@router.post("/exercises", status_code=202, tags=["exercises"])
+def exercise_start(body: ArenaRunIn):
     sc = _get("scenarios", "Scenario", body.scenario_id)
     v = validate_scenario(ScenarioIn(**{k: sc[k] for k in ScenarioIn.model_fields}), twin.base_network())
     if not v.valid:
@@ -448,27 +425,23 @@ def arena_run(body: ArenaRunIn):
     return arena.start_run(sc, body.random_seed if body.random_seed is not None else sc["random_seed"])
 
 
-@router.get("/arena/runs", tags=["arena"])
-def arena_runs(limit: int = Query(30, ge=1, le=200)):
-    return get_repo().list("arena_runs", limit=limit)
+@router.get("/exercises", tags=["exercises"])
+def exercises(limit: int = Query(30, ge=1, le=200), scenario_id: Optional[str] = None):
+    return [_exercise_brief(r) for r in get_repo().list("arena_runs", ref=scenario_id, limit=limit)]
 
 
-@router.get("/arena/runs/{run_id}", tags=["arena"])
-def arena_run_detail(run_id: str):
-    run = _get("arena_runs", "Arena run", run_id)
+@router.get("/exercises/{run_id}", tags=["exercises"])
+def exercise_detail(run_id: str):
+    run = _get("arena_runs", "Exercise", run_id)
     repo = get_repo()
     out = dict(run)
     out["scenario"] = repo.get("scenarios", run["scenario_id"])
-    out["decisions"] = [d for d in (repo.get("agent_decisions", i) for i in run.get("decision_ids", [])) if d]
     if run.get("attack_simulation_id"):
         out["attack"] = repo.get("simulations", run["attack_simulation_id"])
-        out["attack_timeline"] = arena.timeline(run["attack_simulation_id"])
         data = repo.get("simulation_data", run["attack_simulation_id"])
-        out["attack_propagation"] = data["propagation"] if data else []
         out["attack_series"] = _series(data) if data else None
     if run.get("defended_simulation_id"):
         out["defended"] = repo.get("simulations", run["defended_simulation_id"])
-        out["defended_timeline"] = arena.timeline(run["defended_simulation_id"])
         data = repo.get("simulation_data", run["defended_simulation_id"])
         out["defended_series"] = _series(data) if data else None
     out["progress"] = jobs.get_progress(run_id)
@@ -477,11 +450,11 @@ def arena_run_detail(run_id: str):
     return out
 
 
-@router.post("/arena/runs/{run_id}/execute", status_code=202, tags=["arena"])
-def arena_execute(run_id: str):
-    _get("arena_runs", "Arena run", run_id)
+@router.post("/exercises/{run_id}/test-fixes", status_code=202, tags=["exercises"])
+def exercise_test_fixes(run_id: str, body: FixChoiceIn | None = None):
+    _get("arena_runs", "Exercise", run_id)
     try:
-        return arena.execute_defence(run_id)
+        return arena.execute_defence(run_id, body.fix_ids if body else None)
     except ValueError as exc:
         raise APIError(409, "conflict", str(exc)) from exc
 
@@ -521,14 +494,12 @@ def experiments_run(body: ExperimentRunIn):
     weights = body.weights.clean()
     plan = None
     if body.include_ablation:
-        sims = [s for s in get_repo().list("simulations", ref=body.scenario_id, limit=50) if s["status"] == "completed" and s.get("agent_analysis")]
-        for s in sims:
-            decs = [get_repo().get("agent_decisions", i) for i in s["agent_analysis"]["decision_ids"]]
-            plan = agents_service.defence_plan([d for d in decs if d])
-            if plan:
+        for r in get_repo().list("arena_runs", ref=body.scenario_id, limit=50):
+            if r.get("defence_plan"):
+                plan = r["defence_plan"]
                 break
         if plan is None:
-            raise APIError(409, "no_defence_plan", "Ablation needs a validated Defence plan for this scenario. Run a simulation and agent analysis first.")
+            raise APIError(409, "no_blue_team_plan", "This comparison needs Blue Team fixes for the scenario. Run a Red / Blue exercise on it first.")
     exp_id = simulations.new_id("exp")
     conds = runner.conditions_for(list(dict.fromkeys(body.strategies)), plan, weights)
     exp = {
@@ -582,9 +553,9 @@ def create_report(body: ReportCreateIn):
             raise APIError(409, "not_ready", "Reports can only be generated from completed experiments.")
         rep = builder.build_experiment_report(exp)
     else:
-        run = _get("arena_runs", "Arena run", body.source_id)
+        run = _get("arena_runs", "Exercise", body.source_id)
         if not run.get("attack_simulation_id"):
-            raise APIError(409, "not_ready", "The arena run has no completed attack simulation yet.")
+            raise APIError(409, "not_ready", "This exercise has not finished its emergency run yet.")
         rep = builder.build_arena_report(run)
     return get_repo().put("reports", rep, ref=body.source_id)
 
@@ -608,5 +579,5 @@ def reports_export(report_id: str, format: str = Query("csv", pattern="^(csv|jso
     if rep["kind"] == "experiment":
         csv_text = builder.experiment_csv(_get("experiments", "Experiment", rep["source_id"]))
     else:
-        csv_text = builder.arena_csv(_get("arena_runs", "Arena run", rep["source_id"]))
+        csv_text = builder.arena_csv(_get("arena_runs", "Exercise", rep["source_id"]))
     return PlainTextResponse(csv_text, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{report_id}-metrics.csv"'})

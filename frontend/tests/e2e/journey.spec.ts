@@ -16,16 +16,16 @@ test("navigate, build a scenario, launch it and replay it in the twin", async ({
   await expect(page.getByRole("button", { name: "Disruptions" }).last()).toBeDisabled();
   const scenarioName = `E2E heatwave ${Date.now()}`;
   await name.fill(scenarioName);
-  await page.getByRole("button", { name: /Advanced: duration and random seed/ }).click();
-  await page.getByLabel("Simulation duration (hours)").fill("24");
+  await page.getByRole("button", { name: /Length of the run/ }).click();
+  await page.getByLabel("Simulated hours").fill("24");
   await page.getByRole("button", { name: "Disruptions" }).last().click();
   await page.getByRole("button", { name: "Review" }).last().click();
 
-  // Save, validate and launch
-  await page.getByRole("button", { name: "Validate, save and launch" }).click();
+  // Save and run
+  await page.getByRole("button", { name: "Save and run" }).click();
   await expect(page.getByRole("status").filter({ hasText: `Saved "${scenarioName}"` })).toBeVisible();
-  await page.getByRole("button", { name: "Run simulation" }).click();
-  await expect(page.getByText(/Completed with Independent baseline/)).toBeVisible({ timeout: 150_000 });
+  await page.getByRole("button", { name: "Start the run" }).click();
+  await expect(page.getByText(/Finished \(Independent baseline\)/)).toBeVisible({ timeout: 150_000 });
 
   // Replay in the Digital Twin
   await page.getByRole("link", { name: "Open in Digital Twin" }).click();
@@ -46,8 +46,37 @@ test("navigate, build a scenario, launch it and replay it in the twin", async ({
   await expect(page.getByRole("heading", { name: "Ambulance A01" })).toBeVisible();
 });
 
-test("an unreachable backend shows an error state, not a blank page", async ({ page }) => {
+test("red team finds problems, blue team fixes are chosen and tested", async ({ page, request }) => {
+  test.setTimeout(400_000);
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const meta = await (await request.get(`${apiUrl}/api/scenarios/templates`)).json();
+  const tpl = meta.templates.find((t: { key: string }) => t.key === "compound");
+  const name = `E2E exercise ${Date.now()}`;
+  expect((await request.post(`${apiUrl}/api/scenarios`, { data: { name, disruption_events: tpl.disruption_events, simulation_duration: 48 } })).ok()).toBeTruthy();
+
+  await page.goto("/scenarios");
+  await page.getByRole("row", { name: new RegExp(name) }).getByRole("button", { name: "Red / Blue exercise" }).click();
+  await expect(page).toHaveURL(/exercise=/);
+  await expect(page.getByText("Red Team: what went wrong")).toBeVisible({ timeout: 150_000 });
+  await expect(page.getByText("Waiting for your choice").first()).toBeVisible({ timeout: 30_000 });
+
+  // Keep only the first Blue Team fix
+  const fixes = page.getByRole("checkbox");
+  const n = await fixes.count();
+  expect(n).toBeGreaterThan(0);
+  for (let i = 1; i < n; i++) await fixes.nth(i).click();
+  await page.getByRole("button", { name: "Test 1 fix" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Run the test" }).click();
+
+  await expect(page.getByRole("heading", { name: "Before and after" })).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByText("1 of " + n + " fixes were tested")).toBeVisible();
+  await expect(page.getByText(/Problems solved/)).toBeVisible();
+});
+
+test("a sleeping server shows a waking state, then an error, not a blank page", async ({ page }) => {
+  test.setTimeout(150_000);
   await page.route("**/api/**", (route) => route.abort());
   await page.goto("/scenarios");
-  await expect(page.getByText(/Cannot reach the TWINCARE backend/).first()).toBeVisible();
+  await expect(page.getByText(/Starting the server/).first()).toBeVisible();
+  await expect(page.getByText(/Cannot reach the TWINCARE server/).first()).toBeVisible({ timeout: 120_000 });
 });

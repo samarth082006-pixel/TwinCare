@@ -1,28 +1,12 @@
 """Running the agent graph against a stored simulation and persisting decisions."""
 from __future__ import annotations
 
-import threading
 from typing import Any
 
 from app.agents.graph import run_agents
 from app.agents.llm import llm_available, narrate
-from app.agents.specialists import AGENTS
 from app.database.repository import get_repo, utcnow
 from app.services import twin
-
-_state_lock = threading.Lock()
-_agent_state: dict[str, dict[str, Any]] = {a["id"]: {"state": "idle", "updated": None, "simulation_id": None} for a in AGENTS}
-
-
-def set_state(agent_id: str, state: str, sim_id: str | None = None) -> None:
-    with _state_lock:
-        _agent_state[agent_id] = {"state": state, "updated": utcnow(), "simulation_id": sim_id}
-
-
-def agent_states() -> dict[str, dict[str, Any]]:
-    with _state_lock:
-        return {k: dict(v) for k, v in _agent_state.items()}
-
 
 def analyse(simulation_id: str, use_llm: bool = True) -> dict[str, Any]:
     repo = get_repo()
@@ -30,10 +14,8 @@ def analyse(simulation_id: str, use_llm: bool = True) -> dict[str, Any]:
     data = repo.get("simulation_data", simulation_id)
     if not meta or not data:
         raise KeyError(simulation_id)
-    for a in AGENTS:
-        set_state(a["id"], "waiting", simulation_id)
     ctx = {"sim": data, "network": twin.base_network(), "simulation_id": simulation_id, "scenario_id": meta.get("scenario_id")}
-    out = run_agents(ctx, on_state=lambda aid, st: set_state(aid, st, simulation_id))
+    out = run_agents(ctx)
     narrative = narrate(out["decisions"]) if use_llm else None
     for d in out["decisions"]:
         repo.put("agent_decisions", d, ref=simulation_id)

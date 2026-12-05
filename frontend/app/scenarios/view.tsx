@@ -1,17 +1,18 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Copy, Pencil, Play, Plus, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Copy, Pencil, Play, Plus, RotateCcw, ShieldCheck, Swords, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import { ExercisePanel } from "@/components/exercise";
 import { Button, Card, ConfirmDialog, cx, Empty, ErrorState, Field, inputCls, Loading, Notice, PageHeader, Progress, Segmented, StatusBadge, Table, Td, Tag } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi, useJobStream } from "@/lib/hooks";
 import { useToast } from "@/lib/toast";
 import { useTwin } from "@/lib/twin-context";
-import type { DisruptionEvent, DisruptionType, NetworkView, Scenario, Simulation, Template } from "@/lib/types";
+import type { DisruptionEvent, DisruptionType, ExerciseBrief, NetworkView, Scenario, Simulation, Template } from "@/lib/types";
 
 type Draft = { id?: string; name: string; description: string; category: string; disruption_events: DisruptionEvent[]; simulation_duration: number; random_seed: number };
 
@@ -23,6 +24,12 @@ export default function ScenarioLab() {
   const meta = useApi<{ templates: Template[]; disruption_types: DisruptionType[] }>("/api/scenarios/templates");
   const net = useApi<NetworkView>("/api/network?view=initial");
   const params = useSearchParams();
+  const router = useRouter();
+  const exerciseId = params.get("exercise");
+  const openExercise = (id: string | null) => router.replace(id ? `/scenarios?exercise=${id}` : "/scenarios", { scroll: false });
+  const exercises = useApi<ExerciseBrief[]>("/api/exercises?limit=8", 6000);
+  const [starting, setStarting] = useState<string | null>(null);
+  const [redTeam, setRedTeam] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(params.get("new") ? { name: "", description: "", category: "custom", disruption_events: [], simulation_duration: 72, random_seed: 42 } : null);
   const [launchFor, setLaunchFor] = useState<Scenario | null>(null);
   const [toDelete, setToDelete] = useState<Scenario | null>(null);
@@ -38,6 +45,21 @@ export default function ScenarioLab() {
     </button>
   );
 
+
+  const startExercise = async (sc: Scenario) => {
+    setStarting(sc.id);
+    try {
+      const r = await api.post<{ id: string }>("/api/exercises", { scenario_id: sc.id });
+      openExercise(r.id);
+      exercises.reload();
+      scenarios.reload();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (e) {
+      toast({ tone: "error", title: "Could not start the exercise", body: errorText(e) });
+    } finally {
+      setStarting(null);
+    }
+  };
 
   const del = async () => {
     if (!toDelete) return;
@@ -55,8 +77,11 @@ export default function ScenarioLab() {
     <>
       <PageHeader
         title="Scenario Laboratory"
-        description="Configure emergency scenarios, validate them, and run them through the simulation engine."
-        actions={!draft && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setDraft({ name: "", description: "", category: "custom", disruption_events: [], simulation_duration: 72, random_seed: 42 })}>New scenario</Button>}
+        description="Build an emergency, or let the Red Team design one. The Red Team then finds what goes wrong, and the Blue Team proposes fixes you can test on the same emergency."
+        actions={!draft && <>
+          <Button icon={<Swords className="size-4" />} onClick={() => setRedTeam(true)} disabled={redTeam}>Let the Red Team create one</Button>
+          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setDraft({ name: "", description: "", category: "custom", disruption_events: [], simulation_duration: 72, random_seed: 42 })}>New scenario</Button>
+        </>}
       />
 
       <AnimatePresence mode="wait">
@@ -65,22 +90,41 @@ export default function ScenarioLab() {
             <Builder
               key={`${draft.id || "new"}:${draft.name}`} initial={draft} templates={meta.data.templates} types={meta.data.disruption_types} net={net.data}
               onCancel={() => setDraft(null)}
-              onSaved={(sc, launch) => { setDraft(null); scenarios.reload(); toast({ tone: sc.status === "validated" ? "ok" : "info", title: `Saved "${sc.name}"`, body: sc.status === "validated" ? "Validated and ready to launch." : `Status: ${sc.status}. Fix the validation errors before launching.` }); if (launch) setLaunchFor(sc); }}
+              onSaved={(sc, next) => { setDraft(null); scenarios.reload(); toast({ title: `Saved "${sc.name}"` }); if (next === "run") setLaunchFor(sc); if (next === "exercise") startExercise(sc); }}
             />
           </motion.div>
         ) : draft ? <Loading label="Loading templates and network" /> : null}
       </AnimatePresence>
 
-      {launchFor && <LaunchPanel scenario={launchFor} onClose={() => { setLaunchFor(null); scenarios.reload(); }} />}
+      {redTeam && <RedTeamCreate onClose={() => setRedTeam(false)} onCreated={(sc) => { setRedTeam(false); scenarios.reload(); startExercise(sc); }} />}
+      {exerciseId && <ExercisePanel key={exerciseId} id={exerciseId} onClose={() => { openExercise(null); exercises.reload(); }} />}
+      {launchFor && <LaunchPanel scenario={launchFor} onExercise={() => { const sc = launchFor; setLaunchFor(null); startExercise(sc); }} onClose={() => { setLaunchFor(null); scenarios.reload(); }} />}
 
-      <Card title="Saved scenarios" subtitle="Lifecycle: draft → validated → ready → running → completed (or failed)" bodyClass="p-0"
+      {!exerciseId && (exercises.data?.length || 0) > 0 && (
+        <Card className="mb-6" title="Recent exercises" bodyClass="p-0">
+          <Table head={["Emergency", "Red Team found", "Blue Team fixes", "Result", "Started", ""]}>
+            {exercises.data!.map((x) => (
+              <tr key={x.id} className="hover:bg-surface-2/50">
+                <Td><span className="font-medium text-ink">{x.scenario_name}</span></Td>
+                <Td>{x.problems ? <>{x.problems} problems{x.critical > 0 && <span className="text-crit-ink"> · {x.critical} critical</span>}</> : <span className="text-ink-3">–</span>}</Td>
+                <Td num>{x.fixes || "–"}</Td>
+                <Td>{x.status === "completed" && x.solved + x.reduced > 0 ? <span className="text-ink-2">{x.solved} solved, {x.reduced} reduced</span> : <StatusBadge status={x.status} label={x.status === "awaiting_approval" ? "Waiting for your choice" : undefined} />}</Td>
+                <Td className="whitespace-nowrap text-ink-3">{when(x.started_at)}</Td>
+                <Td><div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => { openExercise(x.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Open</Button></div></Td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
+
+      <Card title="Scenarios" bodyClass="p-0"
         actions={<input className={`${inputCls} w-64`} placeholder="Filter scenarios" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Filter scenarios" />}>
         {scenarios.error ? <div className="p-4"><ErrorState message={scenarios.error} onRetry={scenarios.reload} /></div>
           : !scenarios.data ? <div className="px-4"><Loading /></div>
           : scenarios.data.length === 0 ? (
             <div className="p-4"><Empty title="No scenarios yet" action={<Button variant="primary" onClick={() => setDraft({ name: "", description: "", category: "custom", disruption_events: [], simulation_duration: 72, random_seed: 42 })}>Create the first scenario</Button>}>Start from a template such as Heatwave or Compound Emergency, or build one from scratch.</Empty></div>
           ) : (
-            <Table head={[sortHead("name", "Scenario"), "Disruptions", sortHead("simulation_duration", "Duration"), "Seed", "Origin", sortHead("status", "Status"), sortHead("updated_at", "Updated"), ""]}>
+            <Table head={[sortHead("name", "Scenario"), "Disruptions", sortHead("simulation_duration", "Length"), "Made by", sortHead("status", "Status"), sortHead("updated_at", "Updated"), ""]}>
               {rows.length === 0 && <tr><Td><span className="text-ink-3">No scenarios match “{query}”.</span></Td></tr>}
               {rows.map((s) => (
                 <tr key={s.id} className="hover:bg-surface-2/50">
@@ -90,13 +134,13 @@ export default function ScenarioLab() {
                   </Td>
                   <Td><div className="flex max-w-80 flex-wrap gap-1">{s.disruption_events.length ? s.disruption_events.map((e, i) => <Tag key={i}>{label(meta.data?.disruption_types, e.type)}</Tag>) : <span className="text-ink-3">none (control)</span>}</div></Td>
                   <Td num>{s.simulation_duration} h</Td>
-                  <Td num>{s.random_seed}</Td>
-                  <Td>{s.origin === "red_team" ? <Tag tone="serious">Red Team</Tag> : <span className="text-ink-3">user</span>}</Td>
+                  <Td>{s.origin === "red_team" ? <Tag tone="serious">Red Team</Tag> : <span className="text-ink-3">You</span>}</Td>
                   <Td><StatusBadge status={s.status} /></Td>
                   <Td className="whitespace-nowrap text-ink-3">{when(s.updated_at)}</Td>
                   <Td>
                     <div className="flex justify-end gap-1.5">
-                      <Button size="sm" variant="primary" icon={<Play className="size-3.5" />} disabled={!s.validation?.valid || s.status === "running"} onClick={() => setLaunchFor(s)} title={!s.validation?.valid ? "Fix validation errors first" : undefined}>Launch</Button>
+                      <Button size="sm" variant="primary" icon={<Swords className="size-3.5" />} disabled={!s.validation?.valid || s.status === "running"} pending={starting === s.id} onClick={() => startExercise(s)} title={!s.validation?.valid ? "Fix the problems with this scenario first" : "Red Team finds the problems, Blue Team proposes fixes"}>Red / Blue exercise</Button>
+                      <Button size="sm" icon={<Play className="size-3.5" />} disabled={!s.validation?.valid || s.status === "running"} onClick={() => setLaunchFor(s)} title={!s.validation?.valid ? "Fix the problems with this scenario first" : "Run it once and watch it in the Digital Twin"}>Run</Button>
                       <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} disabled={s.status === "running"} onClick={() => setDraft({ id: s.id, name: s.name, description: s.description, category: s.category, disruption_events: s.disruption_events, simulation_duration: s.simulation_duration, random_seed: s.random_seed })}>Edit</Button>
                       <Button size="sm" variant="ghost" icon={<Copy className="size-3.5" />} onClick={() => setDraft({ name: `${s.name} (copy)`.slice(0, 120), description: s.description, category: s.category, disruption_events: s.disruption_events.map((e) => ({ ...e })), simulation_duration: s.simulation_duration, random_seed: s.random_seed })} title="Open a copy in the builder">Duplicate</Button>
                       <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} disabled={s.status === "running"} onClick={() => setToDelete(s)}>Delete</Button>
@@ -119,7 +163,7 @@ function label(types: DisruptionType[] | undefined, t: string) {
 
 // ----------------------------------------------------------------- builder
 function Builder({ initial, templates, types, net, onCancel, onSaved }: {
-  initial: Draft; templates: Template[]; types: DisruptionType[]; net: NetworkView; onCancel: () => void; onSaved: (s: Scenario, launch: boolean) => void;
+  initial: Draft; templates: Template[]; types: DisruptionType[]; net: NetworkView; onCancel: () => void; onSaved: (s: Scenario, next: "run" | "exercise" | null) => void;
 }) {
   const [step, setStep] = useState(initial.id ? 1 : 0);
   const [d, setD] = useState<Draft>(initial);
@@ -154,7 +198,7 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
     return out;
   }, [d]);
 
-  const save = async (launch: boolean) => {
+  const save = async (next: "run" | "exercise" | null) => {
     setSaving(true);
     setError(null);
     try {
@@ -164,10 +208,10 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
       setValidation(v);
       setD((x) => ({ ...x, id: sc.id }));
       if (!v.valid) {
-        setError("Saved as a draft: the scenario failed validation. Fix the issues below before launching.");
+        setError("Saved as a draft. Fix the problems below before running it.");
         return;
       }
-      onSaved({ ...sc, status: "ready", validation: v }, launch);
+      onSaved({ ...sc, status: "ready", validation: v }, next);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -218,15 +262,12 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
             <textarea id="sc-desc" className={cx(inputCls, "h-20 py-2")} value={d.description} maxLength={600} onChange={(e) => setD({ ...d, description: e.target.value })} />
           </Field>
           <button onClick={() => setAdvanced((a) => !a)} aria-expanded={advanced} className="flex items-center gap-1.5 text-[13px] text-ink-2 hover:text-ink">
-            <ChevronDown className={cx("size-4 transition-transform", advanced && "rotate-180")} /> Advanced: duration and random seed
+            <ChevronDown className={cx("size-4 transition-transform", advanced && "rotate-180")} /> Length of the run
           </button>
           {advanced && (
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Simulation duration (hours)" htmlFor="sc-dur" hint="12 to 168 simulated hours.">
+            <div className="max-w-xs">
+              <Field label="Simulated hours" htmlFor="sc-dur" hint="Between 12 and 168 hours (one week).">
                 <input id="sc-dur" type="number" min={12} max={168} className={inputCls} value={d.simulation_duration} onChange={(e) => setD({ ...d, simulation_duration: Math.max(12, Math.min(168, +e.target.value || 12)) })} />
-              </Field>
-              <Field label="Random seed" htmlFor="sc-seed" hint="Same seed + same configuration = identical run.">
-                <input id="sc-seed" type="number" min={0} className={inputCls} value={d.random_seed} onChange={(e) => setD({ ...d, random_seed: Math.max(0, +e.target.value || 0) })} />
               </Field>
             </div>
           )}
@@ -293,31 +334,36 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
           <div className="rounded-md border border-line bg-surface-2 p-3 text-[13px]">
             <div className="text-[15px] font-medium text-ink">{d.name || "Untitled"}</div>
             {d.description && <p className="mt-1 text-ink-2">{d.description}</p>}
-            <p className="mt-2 text-ink-3">{d.simulation_duration} simulated hours · seed {d.random_seed} · {d.disruption_events.length} disruption(s)</p>
+            <p className="mt-2 text-ink-3">{d.simulation_duration} simulated hours · {d.disruption_events.length} disruption{d.disruption_events.length === 1 ? "" : "s"}</p>
             <ul className="mt-2 space-y-1">
               {d.disruption_events.map((e, i) => (
                 <li key={i} className="text-ink-2">
-                  <span className="text-ink">{label(types, e.type)}</span> on {e.targets.join(", ") || "—"}, {MULT_TYPES.has(e.type) ? `×${e.demand_multiplier}` : `severity ${Math.round(e.severity * 100)}%`}, hours {e.start_hour}–{e.start_hour + e.duration_hours}
+                  <span className="text-ink">{label(types, e.type)}</span> on {e.targets.map((t) => nameOf(net, t)).join(", ") || "—"}, {MULT_TYPES.has(e.type) ? `×${e.demand_multiplier}` : `severity ${Math.round(e.severity * 100)}%`}, hours {e.start_hour}–{e.start_hour + e.duration_hours}
                 </li>
               ))}
             </ul>
           </div>
-          {validation && (validation.valid ? <Notice tone="ok">Validated by the backend.{validation.warnings.length > 0 && <> Warnings: {validation.warnings.join(" ")}</>}</Notice> : (
+          {validation && (validation.valid ? <Notice tone="ok">Checked and ready.{validation.warnings.length > 0 && <> Note: {validation.warnings.join(" ")}</>}</Notice> : (
             <div role="alert" className="rounded-md border border-[color-mix(in_oklab,var(--crit)_40%,transparent)] p-3 text-[13px]">
-              <div className="mb-1 font-medium text-crit-ink">Validation failed</div>
+              <div className="mb-1 font-medium text-crit-ink">This scenario cannot run yet</div>
               <ul className="list-disc space-y-0.5 pl-5 text-ink-2">{validation.errors.map((e) => <li key={e}>{e}</li>)}</ul>
             </div>
           ))}
           {error && <ErrorState message={error} />}
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setStep(2)} icon={<ArrowLeft className="size-4" />}>Disruptions</Button>
-            <Button onClick={() => save(false)} pending={saving} icon={<ShieldCheck className="size-4" />} disabled={d.name.trim().length < 3}>Validate and save</Button>
-            <Button variant="primary" onClick={() => save(true)} pending={saving} icon={<Play className="size-4" />} disabled={d.name.trim().length < 3}>Validate, save and launch</Button>
+            <Button onClick={() => save(null)} pending={saving} icon={<ShieldCheck className="size-4" />} disabled={d.name.trim().length < 3}>Save</Button>
+            <Button onClick={() => save("run")} pending={saving} icon={<Play className="size-4" />} disabled={d.name.trim().length < 3}>Save and run</Button>
+            <Button variant="primary" onClick={() => save("exercise")} pending={saving} icon={<Swords className="size-4" />} disabled={d.name.trim().length < 3}>Save and start Red / Blue exercise</Button>
           </div>
         </div>
       )}
     </Card>
   );
+}
+
+function nameOf(net: NetworkView, id: string) {
+  return [...net.zones, ...net.hospitals, ...net.depots].find((e) => e.id === id)?.name || id;
 }
 
 function toBody(d: Draft) {
@@ -351,11 +397,10 @@ function Timeline({ events, duration, types }: { events: DisruptionEvent[]; dura
 }
 
 // ----------------------------------------------------------------- launch
-function LaunchPanel({ scenario, onClose }: { scenario: Scenario; onClose: () => void }) {
+function LaunchPanel({ scenario, onClose, onExercise }: { scenario: Scenario; onClose: () => void; onExercise: () => void }) {
   const { reloadOverview } = useTwin();
   const { toast } = useToast();
   const [strategy, setStrategy] = useState<"baseline" | "coordinated" | "equity">("baseline");
-  const [seed, setSeed] = useState(scenario.random_seed);
   const [sim, setSim] = useState<Simulation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -374,8 +419,8 @@ function LaunchPanel({ scenario, onClose }: { scenario: Scenario; onClose: () =>
     setPending(true);
     setError(null);
     try {
-      setSim(await api.post<Simulation>("/api/simulations/run", { scenario_id: scenario.id, strategy, random_seed: seed }));
-      toast({ tone: "info", title: `Simulation started: ${scenario.name}`, body: `${STRATEGY_LABEL[strategy]} · seed ${seed}` });
+      setSim(await api.post<Simulation>("/api/simulations/run", { scenario_id: scenario.id, strategy }));
+      toast({ tone: "info", title: `Running ${scenario.name}`, body: STRATEGY_LABEL[strategy] });
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -384,14 +429,13 @@ function LaunchPanel({ scenario, onClose }: { scenario: Scenario; onClose: () =>
   };
 
   return (
-    <Card className="mb-6" title={`Launch: ${scenario.name}`} subtitle="The run executes as a background job; progress streams from the engine." actions={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}>
+    <Card className="mb-6" title={`Run: ${scenario.name}`} subtitle="Choose how hospitals respond, then watch the result in the Digital Twin" actions={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}>
       {!sim ? (
         <div className="flex flex-wrap items-end gap-4">
-          <Field label="Allocation strategy">
-            <Segmented label="Strategy" value={strategy} onChange={setStrategy} options={[{ value: "baseline", label: "Independent baseline" }, { value: "coordinated", label: "Coordinated" }, { value: "equity", label: "Equity-aware" }]} />
+          <Field label="How hospitals respond">
+            <Segmented label="Strategy" value={strategy} onChange={setStrategy} options={[{ value: "baseline", label: "Each on its own" }, { value: "coordinated", label: "Coordinated" }, { value: "equity", label: "Coordinated, vulnerable areas first" }]} />
           </Field>
-          <Field label="Random seed" htmlFor="launch-seed"><input id="launch-seed" type="number" className={cx(inputCls, "w-32")} value={seed} onChange={(e) => setSeed(Math.max(0, +e.target.value || 0))} /></Field>
-          <Button variant="primary" pending={pending} icon={<Play className="size-4" />} onClick={launch}>Run simulation</Button>
+          <Button variant="primary" pending={pending} icon={<Play className="size-4" />} onClick={launch}>Start the run</Button>
           {error && <div className="w-full"><ErrorState message={error} /></div>}
         </div>
       ) : (
@@ -403,18 +447,62 @@ function LaunchPanel({ scenario, onClose }: { scenario: Scenario; onClose: () =>
           {done && (done.status === "completed" ? (
             <div className="flex flex-col gap-3">
               <Notice tone="ok">
-                <span className="inline-flex items-center gap-1"><CheckCircle2 className="size-4" /> Completed with {STRATEGY_LABEL[done.strategy]}, seed {done.random_seed}:</span>{" "}
-                {done.metrics?.unmet_demand} of {done.metrics?.demand_total} demand units unmet, {done.metrics?.overload_hours} facility-hours overloaded, {done.metrics?.shortage_hours} facility-hours short of supplies.
+                <span className="inline-flex items-center gap-1"><CheckCircle2 className="size-4" /> Finished ({STRATEGY_LABEL[done.strategy]}):</span>{" "}
+                {done.metrics?.unmet_demand} of {done.metrics?.demand_total} patients not admitted, {done.metrics?.overload_hours} hospital-hours over safe capacity, {done.metrics?.shortage_hours} hospital-hours short of supplies.
               </Notice>
               <div className="flex flex-wrap gap-2">
                 <Button href="/digital-twin" variant="primary">Open in Digital Twin</Button>
-                <Button href={`/agents?simulation=${done.id}`}>Run agent analysis</Button>
-                <Button href={`/optimisation?simulation=${done.id}`}>Optimise this state</Button>
+                <Button icon={<Swords className="size-4" />} onClick={onExercise}>Red / Blue exercise on this emergency</Button>
+                <Button href={`/optimisation?simulation=${done.id}`}>Plan the best allocation</Button>
                 <Link href="/experiments" className="self-center text-[13px] text-accent hover:underline">Compare strategies in Experiment Studio</Link>
               </div>
             </div>
           ) : <ErrorState message={done.error || "The simulation failed."} />)}
         </div>
+      )}
+    </Card>
+  );
+}
+
+// ----------------------------------------------------------------- red team creates an emergency
+function RedTeamCreate({ onClose, onCreated }: { onClose: () => void; onCreated: (s: Scenario) => void }) {
+  const [job, setJob] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [started, setStarted] = useState(false);
+  const live = useJobStream<{ progress?: number; stage?: string }>(job ? `/api/jobs/${job}/stream` : null, async () => {
+    if (!job) return;
+    try {
+      const j = await api.get<{ status: string; scenario_id?: string; error?: string }>(`/api/jobs/${job}`);
+      if (j.status === "completed" && j.scenario_id) onCreated(await api.get<Scenario>(`/api/scenarios/${j.scenario_id}`));
+      else setError("The Red Team could not create an emergency. Try again.");
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setJob(null);
+  });
+  const start = async () => {
+    setError(null);
+    setStarted(true);
+    try {
+      const r = await api.post<{ job_id: string }>("/api/exercises/red-team", { random_seed: Math.floor(Math.random() * 100000) });
+      setJob(r.job_id);
+    } catch (e) {
+      setError(errorText(e));
+      setStarted(false);
+    }
+  };
+  return (
+    <Card className="mb-6" title={<span className="flex items-center gap-2"><Swords className="size-4 text-crit-ink" aria-hidden />Red Team: design an emergency</span>}
+      subtitle="The Red Team tries several combined emergencies on the network, keeps the one that does the most harm, then the exercise starts on it"
+      actions={!job && <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>}>
+      {!started || error ? (
+        <div className="flex flex-col gap-3">
+          <p className="max-w-2xl text-[13px] text-ink-2">Each attempt combines disruptions such as a heatwave, a depot outage, staff shortages and road closures, within fixed limits on how severe they can be. This takes about a minute.</p>
+          {error && <ErrorState message={error} />}
+          <div><Button variant="primary" icon={<Swords className="size-4" />} onClick={start}>Create an emergency</Button></div>
+        </div>
+      ) : (
+        <div><Progress value={live?.progress || 0.03} label="Red Team search" /><p className="mt-1.5 text-[13px] text-ink-3">{live?.stage || "Starting"}</p></div>
       )}
     </Card>
   );

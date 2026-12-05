@@ -27,7 +27,7 @@ export default function About() {
           </ul>
         </Card>
         <Card title="Built with">
-          <p className="text-[14px] text-ink-2">FastAPI, SimPy, NetworkX, OR-Tools, LangGraph and Pydantic on the backend; Next.js, TypeScript, Tailwind CSS, Framer Motion, Recharts, Lucide and React Flow on the frontend. Every displayed number comes from the simulation engine or the optimiser; language models never generate numbers, cascades or actions.</p>
+          <p className="text-[14px] text-ink-2">FastAPI, SimPy, NetworkX, OR-Tools, LangGraph and Pydantic on the backend; Next.js, TypeScript, Tailwind CSS, Framer Motion, Recharts, Lucide and MapLibre on the frontend. Every displayed number comes from the simulation engine or the optimiser; language models never generate numbers, cascades or actions.</p>
         </Card>
       </div>
     </>

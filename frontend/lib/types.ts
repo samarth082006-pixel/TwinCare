@@ -68,8 +68,7 @@ export type Overview = {
   summary: Summary; alerts: Alert[]; view: NetworkView["view"]; series: { duration: number; rows: SeriesRow[] } | null;
   active_simulation: (Pick<Simulation, "id" | "scenario_name" | "strategy" | "status" | "completed_at" | "metrics" | "duration" | "random_seed">) | null;
   running_simulations: { id: string; scenario_name: string; strategy: string; started_at: string }[];
-  agents: Record<string, { state: string; updated: string | null; simulation_id: string | null }>;
-  recent_decisions: { id: string; agent_id: string; simulation_id: string; timestamp: string; execution_status: string; explanation: string }[];
+  latest_exercise: ExerciseBrief | null;
   counts: Record<string, number>; latest_report: { id: string; title: string; generated_at: string } | null;
   hospitals: Pick<Hospital, "id" | "name" | "facility_type" | "total_beds" | "effective_beds" | "occupied_beds" | "available_beds" | "occupancy_ratio" | "operational_status">[];
   zones: Pick<Zone, "id" | "name" | "demand_rate" | "current_demand_rate" | "demand_multiplier" | "vulnerability_score" | "arrivals_last_hour" | "unmet_last_hour">[];
@@ -91,14 +90,6 @@ export type RedTeamRationale = {
   candidates: { key: string; label: string; score: number; unmet_fraction: number; overload_hours: number; shortage_hours: number; access_disparity: number; cascade_max_depth: number }[];
   chosen: string; isolated_components: { type: string; targets: string[]; unmet_fraction: number; score: number }[]; compound_excess_unmet: number; interpretation: string;
 };
-
-export type Decision = {
-  id: string; agent_id: string; simulation_id: string; scenario_id: string; timestamp: string; input_references: string[];
-  observation: Record<string, unknown>; proposed_action: Record<string, unknown> | null; constraints: string[]; confidence: number | null;
-  explanation: string; execution_status: string; reasoning_source: string;
-};
-
-export type AgentInfo = { id: string; name: string; role: string; reads: string[]; state: string; updated: string | null; simulation_id: string | null; llm: boolean };
 
 export type Template = { key: string; name: string; category: string; description: string; disruption_events: DisruptionEvent[] };
 export type DisruptionType = { type: string; label: string; effect: string; uses: string[]; targets: string };
@@ -138,13 +129,25 @@ export type OptRun = {
   formulation: string; results: OptResult[];
 };
 
-export type ArenaRun = {
-  id: string; scenario_id: string; scenario_name: string; seed: number; status: string; stage: string; started_at: string; completed_at?: string; error?: string;
+export type ExerciseBrief = {
+  id: string; scenario_id: string; scenario_name: string; status: string; started_at: string; completed_at?: string | null;
+  problems: number; critical: number; fixes: number; solved: number; reduced: number;
+};
+
+export type Problem = {
+  id: string; kind: string; entity: string | null; entity_name: string | null; area: string; severity: "critical" | "serious" | "warning";
+  title: string; evidence: string; before: number; after?: number; outcome?: "solved" | "reduced" | "unchanged" | "worse" | "external";
+};
+
+export type Fix = { id: string; key: string; area: string; title: string; detail: string; limit: string; addresses: string[]; within_limits: boolean };
+
+export type Exercise = {
+  id: string; scenario_id: string; scenario_name: string; status: string; stage: string; started_at: string; completed_at?: string; error?: string;
   steps: { t: string; step: string; detail: string }[]; attack_simulation_id?: string; defended_simulation_id?: string;
-  defence_plan?: Record<string, unknown> & { strategy: string }; decision_ids?: string[]; llm?: { status: string; text: string | null; model?: string };
+  problems?: Problem[]; fixes?: Fix[]; chosen_fixes?: string[];
   comparison?: { metric: string; attack: number | null; defended: number | null; difference: number | null }[]; comparison_note?: string;
-  scenario?: Scenario; decisions?: Decision[]; attack?: Simulation; defended?: Simulation; attack_timeline?: EventRec[]; defended_timeline?: EventRec[];
-  attack_propagation?: Propagation[]; attack_series?: { duration: number; rows: SeriesRow[] } | null; defended_series?: { duration: number; rows: SeriesRow[] } | null;
+  scenario?: Scenario; attack?: Simulation; defended?: Simulation;
+  attack_series?: { duration: number; rows: SeriesRow[] } | null; defended_series?: { duration: number; rows: SeriesRow[] } | null;
   progress?: { stage?: string; detail?: string } | null;
 };
 

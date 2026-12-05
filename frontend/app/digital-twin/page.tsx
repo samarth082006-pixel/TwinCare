@@ -128,7 +128,7 @@ export default function DigitalTwin() {
         <select className={`${inputCls} w-full`} value={chosen || "initial"} onChange={(e) => choose(e.target.value)} aria-label="Run shown">
           <option value="initial">Initial network (no run)</option>
           {completed.map((s) => (
-            <option key={s.id} value={s.id}>{s.scenario_name} · {STRATEGY_LABEL[s.strategy]} · seed {s.random_seed}{s.id === activeId ? " (active)" : ""}</option>
+            <option key={s.id} value={s.id}>{s.scenario_name} · {STRATEGY_LABEL[s.strategy]}{s.id === activeId ? " (active)" : ""}</option>
           ))}
         </select>
         <div className="relative">

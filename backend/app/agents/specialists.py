@@ -29,7 +29,7 @@ AGENTS = [
      "reads": ["ambulance snapshots", "connections", "disrupted links", "unmet-by-reason"]},
     {"id": "red_team", "name": "Red Team Agent", "role": "Finds structural vulnerabilities and generates bounded compound disruptions.",
      "reads": ["network topology", "specialist observations"]},
-    {"id": "defence", "name": "Defence Agent", "role": "Combines specialist proposals into a validated intervention plan.",
+    {"id": "defence", "name": "Blue Team Agent", "role": "Combines specialist proposals into a validated intervention plan.",
      "reads": ["specialist proposals", "intervention bounds", "optimisation feasibility check"]},
     {"id": "evaluator", "name": "Scientific Evaluator", "role": "Recomputes metrics from raw records, checks invariants and agent claims, lists limitations.",
      "reads": ["raw patient records", "hourly snapshots", "other agents' claims"]},
@@ -267,7 +267,7 @@ def red_team_agent(ctx: dict[str, Any]) -> dict[str, Any]:
                                   "mechanisms": dict(Counter(r["mechanism"] for r in casc))}
     action = {"type": "stress_test_suggestion", "targets": {
         "hospitals": [h["hospital"] for h in va["hospitals"][:2]], "depot": va["depots"][0]["depot"], "zones": [z["zone"] for z in va["zones"][:3]]},
-        "note": "Use the Adversarial Arena to generate and run a bounded compound disruption against these targets."}
+        "note": "Use a Red Team exercise in the Scenario Laboratory to test a combined emergency against these targets."}
     return decision("red_team", ctx, va, action,
                     ["Disruptions must stay within scenario parameter bounds", "Red Team cannot set or report outcomes; only simulations do"],
                     " ".join(va["findings"]), "informational", ["network topology (NetworkX betweenness)", "specialist observations"])

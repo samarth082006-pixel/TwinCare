@@ -1,11 +1,5 @@
-import { Suspense } from "react";
-import { Loading } from "@/components/ui";
-import Agents from "./view";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Agents />
-    </Suspense>
-  );
+  redirect("/scenarios");
 }

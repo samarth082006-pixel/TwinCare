@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Transport } from "@/components/simulator";
-import { api, ApiError, errorText } from "@/lib/api";
+import { api, ApiError, errorText, onBackendWaking } from "@/lib/api";
 import { Clock } from "@/lib/use-playback";
 
 afterEach(() => vi.restoreAllMocks());
@@ -41,10 +41,36 @@ describe("API errors", () => {
     expect(e.status).toBe(422);
     expect(errorText(e)).toBe("The request is invalid. name: too short");
   });
-  it("reports an unreachable backend", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
-    const e = await api.get("/api/health").catch((x: ApiError) => x) as ApiError;
+  it("retries while the server wakes, then reports it unreachable", async () => {
+    vi.useFakeTimers();
+    const f = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    const waking: boolean[] = [];
+    const off = onBackendWaking((w) => waking.push(w));
+    const p = api.get("/api/health").catch((x: ApiError) => x);
+    await vi.runAllTimersAsync();
+    const e = (await p) as ApiError;
+    off();
+    vi.useRealTimers();
+    expect(f.mock.calls.length).toBe(8);
+    expect(waking).toEqual([false, true, false]);
     expect(e.code).toBe("network");
-    expect(errorText(e)).toMatch(/Cannot reach the TWINCARE backend/);
+    expect(errorText(e)).toMatch(/Cannot reach the TWINCARE server/);
+  });
+  it("recovers when the sleeping server answers", async () => {
+    vi.useFakeTimers();
+    const f = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "ok" }), { status: 200, headers: { "content-type": "application/json" } }));
+    const p = api.get<{ status: string }>("/api/health");
+    await vi.runAllTimersAsync();
+    expect(await p).toEqual({ status: "ok" });
+    vi.useRealTimers();
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+  it("never repeats a write that reached the server", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 503 }));
+    const e = await api.post("/api/exercises", {}).catch((x: ApiError) => x) as ApiError;
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(e.status).toBe(503);
   });
 });
