@@ -8,7 +8,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
-from app.agents.llm import llm_available
+from app.agents.llm import llm_available, llm_provider
 from app.agents.specialists import AGENTS
 from app.core.config import SIMULATION_MODEL_VERSION, settings
 from app.database.repository import get_repo, utcnow
@@ -61,7 +61,7 @@ def health() -> Health:
     return Health(status="ok" if db == "ok" and solver == "ok" else "degraded", version="1.0.0", database=db, solver=solver,
                   simulation=SIMULATION_MODEL_VERSION,
                   agents={"orchestrator": "langgraph" if HAVE_LANGGRAPH else "sequential", "llm": "enabled" if llm_available() else "disabled (deterministic agents only)",
-                          "llm_model": settings.llm_model if llm_available() else None},
+                          "llm_provider": llm_provider(), "llm_model": settings.llm_model if llm_available() else None},
                   time=utcnow())
 
 
@@ -265,6 +265,48 @@ def simulation_series(simulation_id: str):
     if not data:
         raise APIError(409, "not_ready", "This simulation has not completed yet.")
     return _series(data)
+
+
+@router.get("/simulations/{simulation_id}/playback", tags=["simulations"])
+def simulation_playback(simulation_id: str):
+    """Everything the twin needs to replay a run in the browser: one frame per simulated hour
+    (the recorded snapshots, unchanged), the disruption windows, a feed of notable events,
+    and hourly counts of patient and ambulance events."""
+    meta = _get("simulations", "Simulation", simulation_id)
+    data = get_repo().get("simulation_data", simulation_id)
+    if not data:
+        raise APIError(409, "not_ready", "This simulation has not completed yet.")
+    frames, seen = [], set()
+    for s in data["snapshots"]:
+        if s["t"] in seen:
+            continue
+        seen.add(s["t"])
+        frames.append({k: v for k, v in s.items() if k != "raw_level"})
+    frames.sort(key=lambda f: f["t"])
+    hourly: dict[int, dict[str, int]] = {}
+    feed = []
+    for e in data["event_log"]:
+        h = int(e["t"])
+        if e["type"].startswith(("patient_", "ambulance_")):
+            c = hourly.setdefault(h, {})
+            c[e["type"]] = c.get(e["type"], 0) + 1
+        if e["type"] == "patient_unmet" or not e["type"].startswith(("patient_", "ambulance_")):
+            feed.append({k: e.get(k) for k in ("t", "type", "entity", "detail")})
+    events_cfg = (meta.get("scenario_config") or {}).get("disruption_events") or []
+    return {
+        "simulation_id": simulation_id, "scenario_name": meta.get("scenario_name"), "strategy": meta.get("strategy"),
+        "seed": meta.get("random_seed"), "duration": data["duration"], "frames": frames, "feed": feed[:4000],
+        "hourly": [{"t": h, **hourly[h]} for h in sorted(hourly)],
+        "disruptions": [
+            {"type": e.get("type"), "targets": e.get("targets", []), "start": w[0], "end": w[1], "severity": e.get("severity"),
+             "demand_multiplier": e.get("demand_multiplier")}
+            for e, w in zip(events_cfg, data.get("disruption_windows", []))
+        ] if len(events_cfg) == len(data.get("disruption_windows", [])) else
+           [{"type": "disruption", "targets": [], "start": w[0], "end": w[1]} for w in data.get("disruption_windows", [])],
+        "metrics": meta.get("metrics"),
+        # [ambulance, start h, end h, from, to, phase]; positions between are interpolated along a straight line.
+        "ambulance_legs": data.get("ambulance_legs", []),
+    }
 
 
 @router.get("/simulations/{simulation_id}/events", tags=["simulations"])

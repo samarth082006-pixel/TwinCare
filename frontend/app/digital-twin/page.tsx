@@ -1,17 +1,22 @@
 "use client";
 
-import { Pause, Play, RotateCcw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { RotateCcw, Search } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Line, LineChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/charts";
-import { DEFAULT_FILTERS, EntityKind, Filters, GraphLegend, LinkKind, NetworkGraph, Selection } from "@/components/network-graph";
+import { DEFAULT_FILTERS, EntityKind, Filters, GraphLegend, LinkKind, NetworkGraph, Projection, Selection } from "@/components/network-graph";
+import { ClockFace, EventFeed, Timeline, Transport, VehicleDetail, VehicleLayer, VehicleLegend } from "@/components/simulator";
+import { useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
 import { Button, Card, ConfirmDialog, Drawer, Empty, ErrorState, inputCls, KV, Loading, PageHeader, Segmented, StatusBadge, Tag, Toggle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useTwin } from "@/lib/twin-context";
-import type { EventRec, NetworkView, Propagation, SeriesRow, Simulation } from "@/lib/types";
+import type { EventRec, NetworkView, Propagation, Simulation } from "@/lib/types";
 
+
+type SidePane = "feed" | "summary";
 
 export default function DigitalTwin() {
   const { overview, reloadOverview } = useTwin();
@@ -19,37 +24,41 @@ export default function DigitalTwin() {
   const completed = (sims.data || []).filter((s) => s.status === "completed");
   const activeId = overview?.view.simulation_id || null;
   const [simId, setSimId] = useState<string | "initial" | null>(null);
-  const chosen = simId === null ? activeId : simId === "initial" ? null : simId;
+  const chosen = simId === null ? activeId || completed[0]?.id || null : simId === "initial" ? null : simId;
   const meta = completed.find((s) => s.id === chosen);
-  const [hour, setHour] = useState<number | null>(null);
-  const [playing, setPlaying] = useState(false);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [selection, setSelection] = useState<Selection>(null);
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
+  const [pane, setPane] = useState<SidePane>("feed");
+  const [query, setQuery] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const series = useApi<{ duration: number; rows: SeriesRow[] }>(chosen ? `/api/simulations/${chosen}/series` : null);
-  const maxHour = series.data ? series.data.rows.length : 0;
-  const shownHour = hour === null ? maxHour : hour;
-  const viewPath = chosen ? `/api/network?simulation_id=${chosen}&hour=${shownHour}` : "/api/network?view=initial";
-  const view = useApi<NetworkView>(series.data || !chosen ? viewPath : null);
-  useEffect(() => {
-    if (!playing || !maxHour) return;
-    const id = setInterval(() => {
-      setHour((h) => {
-        const next = (h === null || h >= maxHour ? 0 : h) + 1;
-        if (next >= maxHour) setPlaying(false);
-        return Math.min(next, maxHour);
-      });
-    }, 450);
-    return () => clearInterval(id);
-  }, [playing, maxHour]);
+  const clock = useNewClock();
+  const pbData = usePlaybackData(chosen);
+  const { hour, view: simView, views, legsBy } = usePlaybackView(clock, pbData.data);
+  const initial = useApi<NetworkView>(chosen ? null : "/api/network?view=initial");
+  const v = chosen ? simView : initial.data;
+  const pb = pbData.data?.pb;
 
-  const v = view.data;
+  // Keyboard: space plays or pauses, arrows step one hour.
+  useEffect(() => {
+    if (!pb) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest("input, select, textarea, [role=slider], [role=radiogroup], button")) return;
+      if (e.key === " ") { e.preventDefault(); clock.toggle(); }
+      if (e.key === "ArrowLeft") clock.step(-1);
+      if (e.key === "ArrowRight") clock.step(1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pb, clock]);
+
   const choose = (id: string) => {
+    clock.pause();
+    clock.seek(0);
     setSimId(id);
-    setHour(null);
     setSelection(null);
-    setPlaying(false);
   };
   const reset = async () => {
     setConfirmReset(false);
@@ -62,17 +71,41 @@ export default function DigitalTwin() {
     await api.post(`/api/simulations/${chosen}/activate`);
     reloadOverview();
   };
+  const select = (s: Selection) => {
+    setSelection(s);
+    if (s) setFocus((f) => ({ id: s.kind === "ambulance" && /^A\d/.test(s.id) ? (v?.ambulances.find((a) => a.id === s.id)?.current_zone || s.id) : s.id, n: (f?.n || 0) + 1 }));
+  };
+
+  const entities = useMemo(() => v ? [
+    ...v.hospitals.map((h) => ({ kind: "hospital" as const, id: h.id, name: h.name })),
+    ...v.zones.map((z) => ({ kind: "zone" as const, id: z.id, name: z.name })),
+    ...v.depots.map((d) => ({ kind: "depot" as const, id: d.id, name: d.name })),
+    ...v.ambulances.map((a) => ({ kind: "ambulance" as const, id: a.id, name: `Ambulance ${a.id}` })),
+  ] : [], [v]);
+  const matches = query.trim() ? entities.filter((e) => `${e.id} ${e.name}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8) : [];
+
+  const overlay = useCallback((P: Projection, k: number) => (
+    pbData.data && v && filters.kinds.ambulance ? <VehicleLayer clock={clock} legsBy={legsBy} view={v} P={P} k={k} selection={selection} onSelect={select} /> : null
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ), [pbData.data, v, filters.kinds.ambulance, clock, legsBy, selection]);
+
+  const trend = useMemo(() => views.map((x) => ({
+    t: x.hour, occ: +(100 * x.summary.occupied_beds / Math.max(1, x.summary.total_beds)).toFixed(1),
+    overloaded: x.summary.overloaded_hospitals.length, short: x.summary.short_hospitals.length, busy: x.summary.active_ambulances,
+  })), [views]);
 
   const setKind = (k: EntityKind, val: boolean) => setFilters((f) => ({ ...f, kinds: { ...f.kinds, [k]: val } }));
+  const loading = chosen ? pbData.loading : initial.loading;
+  const error = chosen ? pbData.error : initial.error;
 
   return (
     <>
       <PageHeader
         title="Digital Twin"
-        description="The synthetic network as the simulation engine sees it. Select any entity to inspect it and the events that changed it."
+        description="Replay any recorded run as it unfolded: facility state changes on the hour exactly as the engine recorded it, and every ambulance moves along its logged dispatches."
         meta={
           <>
-            <StatusBadge status={chosen ? "completed" : "idle"} label={chosen ? "Viewing a simulation" : "Viewing initial network state"} />
+            <StatusBadge status={chosen ? "completed" : "idle"} label={chosen ? `${meta?.scenario_name || "Simulation"} · ${STRATEGY_LABEL[meta?.strategy || ""] || ""}` : "Initial network state"} />
             {v && <StatusBadge status={v.network_status} label={`Network: ${v.network_status.replace("_", " ")}`} />}
           </>
         }
@@ -89,26 +122,41 @@ export default function DigitalTwin() {
         onConfirm={reset} onCancel={() => setConfirmReset(false)}
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-surface px-5 py-4">
-        <label className="flex min-w-72 flex-col gap-1 text-[13px] text-ink-3">
-          State shown
+      <div className="mb-4 flex flex-wrap items-end gap-4">
+        <label className="flex min-w-72 flex-1 flex-col gap-1 text-[13px] text-ink-3 sm:max-w-md">
+          Run
           <select className={inputCls} value={chosen || "initial"} onChange={(e) => choose(e.target.value)}>
-            <option value="initial">Initial network state</option>
+            <option value="initial">Initial network state (no run)</option>
             {completed.map((s) => (
               <option key={s.id} value={s.id}>{s.scenario_name} · {STRATEGY_LABEL[s.strategy]} · seed {s.random_seed} · {when(s.completed_at)}{s.id === activeId ? " (active)" : ""}</option>
             ))}
           </select>
         </label>
-        {chosen && series.data && (
-          <div className="flex min-w-80 flex-1 items-center gap-3">
-            <Button size="sm" onClick={() => setPlaying((p) => !p)} icon={playing ? <Pause className="size-4" /> : <Play className="size-4" />}>{playing ? "Pause" : "Replay"}</Button>
-            <input
-              type="range" min={0} max={maxHour} value={shownHour} onChange={(e) => { setPlaying(false); setHour(+e.target.value); }}
-              className="flex-1 accent-[var(--accent)]" aria-label="Simulated hour"
-            />
-            <span className="num w-28 text-right text-[13px] text-ink-2">hour {shownHour} / {maxHour}</span>
-          </div>
-        )}
+        <div className="relative w-72">
+          <label className="flex flex-col gap-1 text-[13px] text-ink-3">
+            Find
+            <span className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
+              <input
+                className={`${inputCls} w-full pl-8`} placeholder="Hospital, zone, depot or ambulance" value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && matches[0]) { select({ kind: matches[0].kind, id: matches[0].id }); setQuery(""); } if (e.key === "Escape") setQuery(""); }}
+                aria-label="Find an entity on the map"
+              />
+            </span>
+          </label>
+          {matches.length > 0 && (
+            <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-line bg-surface shadow-lg" role="listbox">
+              {matches.map((m) => (
+                <li key={m.kind + m.id}>
+                  <button className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] hover:bg-surface-2" onClick={() => { select({ kind: m.kind, id: m.id }); setQuery(""); }}>
+                    <span className="text-ink">{m.name}</span><span className="num text-ink-3">{m.kind} · {m.id}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
 
       <div className="mb-3 flex flex-col gap-3 text-[13px]">
@@ -124,69 +172,98 @@ export default function DigitalTwin() {
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="w-14 text-ink-3">Focus</span>
-          <Segmented label="Shade zones by" value={filters.shade} onChange={(v) => setFilters((f) => ({ ...f, shade: v }))} options={[{ value: "pressure", label: "Shade by pressure" }, { value: "vulnerability", label: "Shade by vulnerability" }]} />
-          <Segmented label="Operational status" value={filters.status} onChange={(v) => setFilters((f) => ({ ...f, status: v }))} options={[{ value: "all", label: "All statuses" }, { value: "problem", label: "Problems only" }]} />
-          <Segmented label="Capacity level" value={filters.capacity} onChange={(v) => setFilters((f) => ({ ...f, capacity: v }))} options={[{ value: "all", label: "Any capacity" }, { value: "high", label: "Occupancy ≥ 85%" }]} />
+          <Segmented label="Shade zones by" value={filters.shade} onChange={(val) => setFilters((f) => ({ ...f, shade: val }))} options={[{ value: "pressure", label: "Shade by pressure" }, { value: "vulnerability", label: "Shade by vulnerability" }]} />
+          <Segmented label="Operational status" value={filters.status} onChange={(val) => setFilters((f) => ({ ...f, status: val }))} options={[{ value: "all", label: "All statuses" }, { value: "problem", label: "Problems only" }]} />
+          <Segmented label="Capacity level" value={filters.capacity} onChange={(val) => setFilters((f) => ({ ...f, capacity: val }))} options={[{ value: "all", label: "Any capacity" }, { value: "high", label: "Occupancy ≥ 85%" }]} />
           <Toggle checked={filters.disruptedOnly} onChange={(val) => setFilters((f) => ({ ...f, disruptedOnly: val }))} label="Active disruptions only" />
         </div>
       </div>
 
-      {view.error && !v ? <ErrorState message={view.error} onRetry={view.reload} /> : !v ? <Loading label="Loading network" /> : (
+      {error && !v ? <ErrorState message={error} onRetry={chosen ? pbData.reload : initial.reload} /> : loading || !v ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_380px]">
-          <div className="min-w-0">
-            <NetworkGraph view={v} selection={selection} onSelect={setSelection} filters={filters} height={660} />
-            <div className="mt-3 px-1"><GraphLegend shade={filters.shade} /></div>
-          </div>
-          <div className="h-[660px] overflow-hidden rounded-xl border border-line">
-            {selection ? (
-              <Drawer open title={entityTitle(v, selection)} onClose={() => setSelection(null)}>
-                <EntityDetail view={v} sel={selection} simId={chosen} hour={shownHour} />
-              </Drawer>
-            ) : (
-              <div className="h-full overflow-y-auto bg-surface p-5">
-                <h2 className="text-[14px] font-medium">Network summary</h2>
-                <p className="mt-1 text-[13px] text-ink-3">{chosen ? `${meta?.scenario_name || "Simulation"} · ${STRATEGY_LABEL[meta?.strategy || ""] || ""} · hour ${v.hour}.` : "Before any disruption."} Select a zone, hospital or depot on the map for details.</p>
-                <div className="mt-4"><KV rows={[
-                  ["Usable beds", fmt(v.summary.total_beds, 0)], ["Occupied", fmt(v.summary.occupied_beds, 0)], ["Available", fmt(v.summary.available_beds, 0)],
-                  ["Ambulances busy", `${v.summary.active_ambulances} / ${v.summary.ambulances}`], ["Demand rate", `${fmt(v.summary.demand_rate, 1)} /h`],
-                  ["Waiting demand", fmt(v.waiting, 0)], ["Closed links", fmt(v.summary.closed_links, 0)],
-                  ["Overloaded", v.summary.overloaded_hospitals.join(", ") || "none"], ["Supply shortage", v.summary.short_hospitals.join(", ") || "none"],
-                ]} /></div>
-                <h3 className="mt-5 mb-2 text-[13px] font-medium text-ink-2">Alerts at this hour</h3>
-                {v.alerts.length ? (
-                  <ul className="flex flex-col gap-2 text-[13px]">{v.alerts.map((a, i) => <li key={i} className="text-ink-2"><StatusBadge status={a.severity === "critical" ? "critical" : "warning"} label={a.severity === "critical" ? "Critical" : "Warning"} /> <span className="ml-1">{a.message}</span></li>)}</ul>
-                ) : <p className="text-[13px] text-ink-3">None.</p>}
-                <h3 className="mt-5 mb-2 text-[13px] font-medium text-ink-2">Model assumptions</h3>
-                <ul className="list-disc space-y-1 pl-4 text-[12px] text-ink-3">{v.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
-              </div>
-            )}
-          </div>
+          <div className="h-[660px] animate-pulse rounded-xl border border-line bg-[var(--map-bg)]" aria-label="Loading the twin" />
+          <div className="h-[660px] animate-pulse rounded-xl border border-line bg-surface" />
         </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_380px]">
+            <div className="min-w-0">
+              <NetworkGraph
+                view={v} selection={selection} onSelect={select} filters={filters} height={660} focus={focus} overlay={pb ? overlay : undefined} liveVehicles={!!pb}
+                hud={pb ? <ClockFace clock={clock} view={v} /> : undefined}
+              />
+            </div>
+            <div className="flex h-[660px] flex-col overflow-hidden rounded-xl border border-line bg-surface">
+              {selection ? (
+                <Drawer open title={entityTitle(v, selection)} onClose={() => setSelection(null)}>
+                  {selection.kind === "ambulance" && /^A\d/.test(selection.id) && pb
+                    ? <VehicleDetail clock={clock} legsBy={legsBy} view={v} id={selection.id} />
+                    : <EntityDetail view={v} sel={selection} simId={chosen} hour={hour} onPickAmbulance={(id) => select({ kind: "ambulance", id })} />}
+                </Drawer>
+              ) : (
+                <>
+                  {pb && (
+                    <div className="border-b border-line px-4 py-3">
+                      <Segmented label="Side panel" value={pane} onChange={setPane} options={[{ value: "feed", label: "Live feed" }, { value: "summary", label: "Network summary" }]} />
+                    </div>
+                  )}
+                  <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                    {pb && pane === "feed" ? (
+                      <EventFeed clock={clock} feed={pb.feed} onPick={(e) => {
+                        const id = e.entity!;
+                        const kind = id.startsWith("H") ? "hospital" : id.startsWith("Z") ? "zone" : id.startsWith("D") ? "depot" : id.startsWith("A") ? "ambulance" : null;
+                        if (kind) select({ kind, id });
+                      }} />
+                    ) : (
+                      <Summary v={v} chosen={!!chosen} />
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {pb ? (
+            <div className="mt-3 rounded-xl border border-line bg-surface px-5 py-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <Transport clock={clock} />
+                <span className="text-[12px] text-ink-3">Space plays or pauses · ← → step one hour · scroll or drag the map to zoom and pan</span>
+              </div>
+              <Timeline clock={clock} pb={pb} />
+            </div>
+          ) : !chosen && (
+            <p className="mt-3 text-[13px] text-ink-3">Showing the network before any disruption. Choose a run above to replay it, or <Link href="/scenarios" className="text-accent hover:underline">run a scenario</Link>.</p>
+          )}
+          <div className="mt-3 flex flex-col gap-2 px-1">
+            <GraphLegend shade={filters.shade} />
+            {pb && filters.kinds.ambulance && <VehicleLegend />}
+          </div>
+        </>
       )}
 
-      {chosen && series.data && (
-        <Card className="mt-4" title="Network state over the run" subtitle="Hourly snapshots recorded by the simulation engine. The dashed line marks the hour shown above.">
+      {pb && trend.length > 0 && (
+        <Card className="mt-4" title="Network state over the run" subtitle="Hourly snapshots recorded by the simulation engine. The dashed line follows the replay.">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <ChartFrame title="Network bed occupancy" unit="% of usable beds" height={200}>
               <ResponsiveContainer>
-                <LineChart data={series.data.rows.map((r) => ({ t: r.t, occ: +(100 * r.occupied / Math.max(1, r.beds)).toFixed(1) }))} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
+                <LineChart data={trend} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
                   <CartesianGrid {...gridProps} />
                   <XAxis dataKey="t" {...axisProps} tickFormatter={(t) => `${t}h`} minTickGap={24} />
                   <YAxis {...axisProps} domain={[0, 100]} />
-                  <Tooltip {...tooltipProps} labelFormatter={(t) => `Hour ${t}`} formatter={(v) => [`${v}%`, "Occupancy"]} />
-                  <ReferenceLine x={shownHour} stroke="var(--ink-3)" strokeDasharray="4 4" />
+                  <Tooltip {...tooltipProps} labelFormatter={(t) => `Hour ${t}`} formatter={(val) => [`${val}%`, "Occupancy"]} />
+                  <ReferenceLine x={hour} stroke="var(--ink-3)" strokeDasharray="4 4" />
                   <Line dataKey="occ" stroke="var(--s1)" strokeWidth={2} dot={false} isAnimationActive={false} />
                 </LineChart>
               </ResponsiveContainer>
             </ChartFrame>
             <ChartFrame title="Facilities overloaded or short of supplies" unit="facilities" height={200} legend={[{ label: "Overloaded (≥ 90%)", color: "var(--s1)" }, { label: "Supply shortage", color: "var(--s2)" }]}>
               <ResponsiveContainer>
-                <LineChart data={series.data.rows} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
+                <LineChart data={trend} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
                   <CartesianGrid {...gridProps} />
                   <XAxis dataKey="t" {...axisProps} tickFormatter={(t) => `${t}h`} minTickGap={24} />
                   <YAxis {...axisProps} allowDecimals={false} domain={[0, 8]} />
                   <Tooltip {...tooltipProps} labelFormatter={(t) => `Hour ${t}`} />
-                  <ReferenceLine x={shownHour} stroke="var(--ink-3)" strokeDasharray="4 4" />
+                  <ReferenceLine x={hour} stroke="var(--ink-3)" strokeDasharray="4 4" />
                   <Line dataKey="overloaded" name="Overloaded" stroke="var(--s1)" strokeWidth={2} dot={false} type="stepAfter" isAnimationActive={false} />
                   <Line dataKey="short" name="Supply shortage" stroke="var(--s2)" strokeWidth={2} dot={false} type="stepAfter" isAnimationActive={false} />
                 </LineChart>
@@ -199,14 +276,35 @@ export default function DigitalTwin() {
   );
 }
 
+function Summary({ v, chosen }: { v: NetworkView; chosen: boolean }) {
+  return (
+    <>
+      <p className="mb-4 text-[13px] text-ink-3">{chosen ? `State at hour ${v.hour}.` : "Before any disruption."} Select anything on the map for details.</p>
+      <KV rows={[
+        ["Usable beds", fmt(v.summary.total_beds, 0)], ["Occupied", fmt(v.summary.occupied_beds, 0)], ["Available", fmt(v.summary.available_beds, 0)],
+        ["Ambulances busy", `${v.summary.active_ambulances} / ${v.summary.ambulances}`], ["Demand rate", `${fmt(v.summary.demand_rate, 1)} /h`],
+        ["Waiting demand", fmt(v.waiting, 0)], ["Closed links", fmt(v.summary.closed_links, 0)],
+        ["Overloaded", v.summary.overloaded_hospitals.join(", ") || "none"], ["Supply shortage", v.summary.short_hospitals.join(", ") || "none"],
+      ]} />
+      <h3 className="mt-5 mb-2 text-[13px] font-medium text-ink-2">Alerts at this hour</h3>
+      {v.alerts.length ? (
+        <ul className="flex flex-col gap-2 text-[13px]">{v.alerts.map((a, i) => <li key={i} className="text-ink-2"><StatusBadge status={a.severity === "critical" ? "critical" : "warning"} label={a.severity === "critical" ? "Critical" : "Warning"} /> <span className="ml-1">{a.message}</span></li>)}</ul>
+      ) : <p className="text-[13px] text-ink-3">None.</p>}
+      <h3 className="mt-5 mb-2 text-[13px] font-medium text-ink-2">Model assumptions</h3>
+      <ul className="list-disc space-y-1 pl-4 text-[12px] text-ink-3">{v.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
+    </>
+  );
+}
+
 function entityTitle(v: NetworkView, s: NonNullable<Selection>) {
   if (s.kind === "hospital") return v.hospitals.find((h) => h.id === s.id)?.name || s.id;
   if (s.kind === "zone") return `${v.zones.find((z) => z.id === s.id)?.name || s.id} (zone)`;
   if (s.kind === "depot") return v.depots.find((d) => d.id === s.id)?.name || s.id;
+  if (/^A\d/.test(s.id)) return `Ambulance ${s.id}`;
   return `Ambulances at ${v.zones.find((z) => z.id === s.id)?.name || v.hospitals.find((h) => h.id === s.id)?.name || s.id}`;
 }
 
-function EntityDetail({ view, sel, simId, hour }: { view: NetworkView; sel: NonNullable<Selection>; simId: string | null; hour: number }) {
+function EntityDetail({ view, sel, simId, hour, onPickAmbulance }: { view: NetworkView; sel: NonNullable<Selection>; simId: string | null; hour: number; onPickAmbulance: (id: string) => void }) {
   const events = useApi<{ items: EventRec[]; total: number }>(simId && sel.kind !== "ambulance" ? `/api/simulations/${simId}/events?entity=${sel.id}&system_only=true&limit=300` : null);
   const prop = useApi<{ records: Propagation[] }>(simId ? `/api/simulations/${simId}/propagation` : null);
   const links = useMemo(() => (prop.data?.records || []).filter((p) => p.to === sel.id || p.from === sel.id).slice(0, 12), [prop.data, sel.id]);
@@ -274,10 +372,12 @@ function EntityDetail({ view, sel, simId, hour }: { view: NetworkView; sel: NonN
     body = (
       <ul className="space-y-2 text-[13px]">
         {ambs.map((a) => (
-          <li key={a.id} className="flex items-center justify-between gap-2 rounded border border-line px-2.5 py-2">
-            <span className="num text-ink">{a.id}</span>
-            <span className="text-ink-3">base {a.base_zone}{a.destination ? ` → ${a.destination}` : ""}</span>
-            <StatusBadge status={a.availability_status} />
+          <li key={a.id}>
+            <button onClick={() => onPickAmbulance(a.id)} className="flex w-full items-center justify-between gap-2 rounded-lg border border-line px-2.5 py-2 text-left transition-colors hover:bg-surface-2">
+              <span className="num text-ink">{a.id}</span>
+              <span className="text-ink-3">base {a.base_zone}{a.destination ? ` → ${a.destination}` : ""}</span>
+              <StatusBadge status={a.availability_status} />
+            </button>
           </li>
         ))}
       </ul>

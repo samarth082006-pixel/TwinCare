@@ -1,7 +1,8 @@
 "use client";
 
 import { Delaunay } from "d3-delaunay";
-import { KeyboardEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { KeyboardEvent, ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Maximize2, Minus, Plus } from "lucide-react";
 import type { Connection, NetworkView } from "@/lib/types";
 
 /* A map of the synthetic region, not a node graph: zones are territory cells (Voronoi
@@ -97,22 +98,84 @@ function zoneFill(shade: Shade, z: NetworkView["zones"][number]) {
   return "var(--surface-2)";
 }
 
-export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAULT_FILTERS, height = 620, compact = false }: {
-  view: NetworkView; selection?: Selection; onSelect?: (s: Selection) => void; filters?: Filters; height?: number; compact?: boolean;
+export type Projection = (x_km: number, y_km: number) => [number, number];
+type Cam = { z: number; dx: number; dy: number };
+const CAM0: Cam = { z: 1, dx: 0, dy: 0 };
+
+export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAULT_FILTERS, height = 620, compact = false, overlay, focus, hud, zoomable = !compact, liveVehicles = false }: {
+  view: NetworkView; selection?: Selection; onSelect?: (s: Selection) => void; filters?: Filters; height?: number | string; compact?: boolean;
+  /** Extra SVG drawn above markers and below labels, e.g. moving vehicles. */
+  overlay?: (P: Projection, k: number) => ReactNode;
+  /** Centre the map on an entity; change `n` to trigger again. */
+  focus?: { id: string; n: number } | null;
+  /** HTML drawn over the map (clock, status). */
+  hud?: ReactNode;
+  zoomable?: boolean;
+  /** Vehicles are drawn individually by the overlay, so skip the per-place ambulance counts. */
+  liveVehicles?: boolean;
 }) {
   const [ref, { w, h }] = useSize<HTMLDivElement>();
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const [cam, setCam] = useState<Cam>(CAM0);
+  const drag = useRef<{ x: number; y: number; dx: number; dy: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
 
-  const m = useMemo(() => {
+  // Base projection, before zoom and pan.
+  const base = useMemo(() => {
     if (!w || !h) return null;
     const all = [...view.zones, ...view.hospitals, ...view.depots];
     const pad = compact ? 1.1 : 1.7;
     const X0 = Math.min(...all.map((e) => e.x_km)) - pad, X1 = Math.max(...all.map((e) => e.x_km)) + pad;
     const Y0 = Math.min(...all.map((e) => e.y_km)) - pad, Y1 = Math.max(...all.map((e) => e.y_km)) + pad;
     const margin = compact ? 8 : 20;
-    const k = Math.min((w - 2 * margin) / (X1 - X0), (h - 2 * margin) / (Y1 - Y0));
-    const ox = (w - k * (X1 - X0)) / 2, oy = (h - k * (Y1 - Y0)) / 2;
-    const P = (x: number, y: number): [number, number] => [ox + (x - X0) * k, oy + (Y1 - y) * k];
+    const k0 = Math.min((w - 2 * margin) / (X1 - X0), (h - 2 * margin) / (Y1 - Y0));
+    const ox0 = (w - k0 * (X1 - X0)) / 2, oy0 = (h - k0 * (Y1 - Y0)) / 2;
+    const pos = new Map<string, [number, number]>();
+    all.forEach((e) => pos.set(e.id, [ox0 + (e.x_km - X0) * k0, oy0 + (Y1 - e.y_km) * k0]));
+    return { X0, Y1, k0, ox0, oy0, pad, pos };
+  }, [view.zones, view.hospitals, view.depots, w, h, compact]);
+
+  // Focus requests: adjust state while rendering (no effect needed).
+  const [focusN, setFocusN] = useState<number | null>(null);
+  if (focus && focus.n !== focusN && base) {
+    setFocusN(focus.n);
+    const p = base.pos.get(focus.id);
+    if (p) {
+      const z = Math.max(cam.z, 2);
+      setCam({ z, dx: -(p[0] - w / 2) * z, dy: -(p[1] - h / 2) * z });
+    }
+  }
+
+  // Wheel zoom around the cursor (non-passive so the page does not scroll).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !zoomable) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const sx = e.clientX - r.left, sy = e.clientY - r.top;
+      setCam((c) => {
+        const z = Math.min(6, Math.max(1, c.z * Math.exp(-e.deltaY * 0.0015)));
+        const cx = r.width / 2, cy = r.height / 2;
+        return z === 1 ? CAM0 : { z, dx: sx - cx - (sx - cx - c.dx) * (z / c.z), dy: sy - cy - (sy - cy - c.dy) * (z / c.z) };
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [ref, zoomable]);
+
+  const zoomBy = (f: number) => setCam((c) => {
+    const z = Math.min(6, Math.max(1, c.z * f));
+    return z === 1 ? CAM0 : { z, dx: c.dx * (z / c.z), dy: c.dy * (z / c.z) };
+  });
+
+  const m = useMemo(() => {
+    if (!w || !h || !base) return null;
+    const all = [...view.zones, ...view.hospitals, ...view.depots];
+    const { X0, Y1, pad } = base;
+    const k = base.k0 * cam.z;
+    const ox = w / 2 + (base.ox0 - w / 2) * cam.z + cam.dx, oy = h / 2 + (base.oy0 - h / 2) * cam.z + cam.dy;
+    const P: Projection = (x, y) => [ox + (x - X0) * k, oy + (Y1 - y) * k];
 
     const at = new Map<string, [number, number]>();
     all.forEach((e) => at.set(e.id, P(e.x_km, e.y_km)));
@@ -138,7 +201,8 @@ export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAU
       amb.set(a.current_zone, cur);
     }
 
-    const hospR = (t: string) => (compact ? { tertiary: 8, secondary: 7, primary: 6 } : { tertiary: 12, secondary: 10, primary: 8.5 })[t as "primary"] ?? 8;
+    const zs = Math.min(1.6, Math.sqrt(cam.z));
+    const hospR = (t: string) => ((compact ? { tertiary: 8, secondary: 7, primary: 6 } : { tertiary: 12, secondary: 10, primary: 8.5 })[t as "primary"] ?? 8) * zs;
     const zoneR = (pop: number) => (compact ? 1.8 : 2.5) + (pop / 95000) * (compact ? 1.5 : 2.5);
 
     // Labels: hospitals first, then depots, then zones; each takes the first free side.
@@ -168,7 +232,7 @@ export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAU
     };
     const ambLine = (id: string): LabelLine | null => {
       const a = amb.get(id);
-      if (!a || compact) return null;
+      if (!a || compact || liveVehicles) return null;
       return { size: 10.5, parts: [{ t: `${a.count} amb`, mono: true, color: "var(--ink-3)" }, ...(a.busy ? [{ t: ` · ${a.busy} busy`, mono: true, color: "var(--accent)" }] : [])] };
     };
 
@@ -208,8 +272,8 @@ export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAU
     view.depots.filter((x) => x.operational_status !== "operational").forEach((x) => disrupted.add(x.id));
     view.zones.filter((z) => (z.demand_multiplier || 1) > 1.01 || (z.unmet_last_hour || 0) > 0).forEach((z) => disrupted.add(z.id));
 
-    return { k, P, at, cells, hullD, rim, grid, labels, hospR, zoneR, disrupted, amb };
-  }, [view, filters, w, h, compact]);
+    return { k, P, at, cells, hullD, rim, grid, labels, hospR, zoneR, disrupted, amb, X0, Y1 };
+  }, [view, filters, w, h, compact, base, cam, liveVehicles]);
 
   const kindOf = (id: string): EntityKind => (id.startsWith("H") ? "hospital" : id.startsWith("D") ? "depot" : "zone");
   const visible = (id: string) => filters.kinds[kindOf(id)];
@@ -232,8 +296,20 @@ export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAU
 
   return (
     <div
-      ref={ref} style={{ height }} className="relative overflow-hidden rounded-xl border border-line bg-[var(--map-bg)]"
+      ref={ref} style={{ height }} className={`relative overflow-hidden rounded-xl border border-line bg-[var(--map-bg)] ${zoomable ? "cursor-grab active:cursor-grabbing" : ""}`}
+      onClickCapture={(e) => { if (suppressClick.current) { e.stopPropagation(); e.preventDefault(); suppressClick.current = false; } }}
       onClick={() => onSelect?.(null)}
+      onPointerDown={(e) => { if (zoomable && e.button === 0) drag.current = { x: e.clientX, y: e.clientY, dx: cam.dx, dy: cam.dy, moved: false }; }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        const mx = e.clientX - d.x, my = e.clientY - d.y;
+        if (!d.moved && Math.hypot(mx, my) < 4) return;
+        d.moved = true;
+        setCam((c) => ({ ...c, dx: d.dx + mx, dy: d.dy + my }));
+      }}
+      onPointerUp={() => { if (drag.current?.moved) suppressClick.current = true; drag.current = null; }}
+      onPointerLeave={() => { drag.current = null; }}
     >
       {m && (
         <svg width={w} height={h} className="block select-none" role="group" aria-label="Map of the synthetic region: population zones, hospitals, supply depots and the links between them">
@@ -310,6 +386,7 @@ export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAU
               <g key={hh.id} opacity={dim("hospital", hh.id, bad, occ >= 0.85) ? 0.3 : 1} {...hit({ kind: "hospital", id: hh.id }, `${hh.name}, ${Math.round(occ * 100)}% occupied, ${hh.operational_status}`)}>
                 <circle cx={x} cy={y} r={r + 8} fill="transparent" />
                 {isSel(hh.id) && <circle cx={x} cy={y} r={r + sw + 3} fill="none" stroke="var(--accent)" strokeWidth={1.5} />}
+                {(hh.operational_status === "critical" || hh.operational_status === "offline") && <circle cx={x} cy={y} r={r} fill="none" stroke="var(--crit)" strokeWidth={2} className="map-alarm" style={{ transformOrigin: `${x}px ${y}px` }} />}
                 <circle cx={x} cy={y} r={r} fill="var(--surface)" stroke="var(--surface-3)" strokeWidth={sw} className="map-mark" />
                 <path d={arcPath(x, y, r, occ)} fill="none" stroke={ink} strokeWidth={sw} strokeLinecap="round" />
                 <path d={`M${x - c} ${y}H${x + c}M${x} ${y - c}V${y + c}`} stroke={bad ? ink : "var(--ink-2)"} strokeWidth={compact ? 1.5 : 2} strokeLinecap="round" />
@@ -322,6 +399,8 @@ export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAU
             const [x1, y1] = m.at.get(c.source)!, [x2, y2] = m.at.get(c.target)!;
             return <text key={c.id + "-t"} x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} textAnchor="middle" fontSize={10.5} fill={c.status === "closed" ? "var(--crit)" : "var(--warn)"} style={halo} pointerEvents="none">{c.status}</text>;
           })}
+
+          {overlay?.(m.P, m.k)}
 
           {/* Labels, drawn last so they sit above everything */}
           {m.labels.map((l) => {
@@ -360,6 +439,14 @@ export function NetworkGraph({ view, selection = null, onSelect, filters = DEFAU
             </g>
           )}
         </svg>
+      )}
+      {hud}
+      {zoomable && m && (
+        <div className="absolute right-3 bottom-3 flex flex-col overflow-hidden rounded-lg border border-line bg-[color-mix(in_oklab,var(--surface)_92%,transparent)] backdrop-blur" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+          <button aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.4)} className="flex size-8 items-center justify-center text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"><Plus className="size-4" /></button>
+          <button aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / 1.4)} className="flex size-8 items-center justify-center border-t border-line text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"><Minus className="size-4" /></button>
+          <button aria-label="Fit region" title="Fit region" onClick={() => setCam(CAM0)} className="flex size-8 items-center justify-center border-t border-line text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"><Maximize2 className="size-3.5" /></button>
+        </div>
       )}
     </div>
   );

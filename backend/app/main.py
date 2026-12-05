@@ -1,12 +1,15 @@
 """TWINCARE API entrypoint."""
 from __future__ import annotations
 
+import json
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -15,7 +18,19 @@ from app.core.config import settings
 from app.database.repository import get_repo
 from app.services import twin
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        out = {"time": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"), "level": record.levelname, "logger": record.name, "message": record.getMessage()}
+        out.update(getattr(record, "fields", {}))
+        if record.exc_info:
+            out["exc"] = self.formatException(record.exc_info)
+        return json.dumps(out, default=str)
+
+
+_handler = logging.StreamHandler()
+_handler.setFormatter(JsonFormatter() if settings.log_format == "json" else logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+logging.basicConfig(level=logging.INFO, handlers=[_handler], force=True)
+request_log = logging.getLogger("twincare.request")
 
 def startup() -> None:
     get_repo()
@@ -46,6 +61,7 @@ app = FastAPI(
     version="1.0.0",
     description="Healthcare infrastructure digital twin and resilience research prototype. All data is synthetic.",
 )
+app.add_middleware(GZipMiddleware, minimum_size=2048)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -54,6 +70,17 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type"],
 )
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    if not request.url.path.endswith("/stream"):
+        ms = round((time.perf_counter() - start) * 1000, 1)
+        request_log.info("%s %s %s %.1fms", request.method, request.url.path, response.status_code, ms,
+                         extra={"fields": {"method": request.method, "path": request.url.path, "status": response.status_code, "duration_ms": ms}})
+    return response
 
 
 def _err(status: int, code: str, message: str, details=None) -> JSONResponse:

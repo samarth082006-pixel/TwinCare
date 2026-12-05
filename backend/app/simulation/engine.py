@@ -233,6 +233,7 @@ class Simulation:
         self.ambulances = {a["id"]: AmbulanceState(a["id"], a["base_zone"], a["current_zone"]) for a in network["ambulances"]}
         self.amb_released = self.env.event()
         self.event_log: list[dict[str, Any]] = []
+        self.amb_legs: list[list[Any]] = []
         self.propagation: list[dict[str, Any]] = []
         self.snapshots: list[dict[str, Any]] = []
         self.patients: list[Patient] = []
@@ -454,6 +455,7 @@ class Simulation:
         back = self.travel.minutes(at, a.base)
         back = back if math.isfinite(back) else 30.0
         self.ambulance_minutes += back
+        self.leg(a.id, back, at, a.base, "returning")
         yield self.env.timeout(back / 60.0)
         a.location, a.status, a.destination = a.base, "available", None
         ev, self.amb_released = self.amb_released, self.env.event()
@@ -504,6 +506,7 @@ class Simulation:
             pickup = self.travel.minutes(amb.location, p.zone)
             self.ambulance_minutes += pickup
             self.log("ambulance_dispatch", amb.id, f"{amb.id} dispatched to P{p.id} in {self.zones[p.zone]['name']} ({pickup:.0f} min)", patient=p.id)
+            self.leg(amb.id, pickup, amb.location, p.zone, "dispatched")
             yield self.env.timeout(pickup / 60.0)
             amb.location, amb.status = p.zone, "transporting"
 
@@ -532,8 +535,10 @@ class Simulation:
             frm = loc
             if amb:
                 amb.destination = target
+            t_leg = self.env.now
             yield from self.go(p, loc, target)
             if amb:
+                self.amb_legs.append([amb.id, round(t_leg, 4), round(self.env.now, 4), frm, target, "transporting"])
                 self.ambulance_minutes += self.travel.minutes(frm, target) if math.isfinite(self.travel.minutes(frm, target)) else 60.0
                 amb.location = target
                 self.log("ambulance_arrival", amb.id, f"{amb.id} arrives at {self.hospitals[target].name} with P{p.id}", patient=p.id)
@@ -567,6 +572,10 @@ class Simulation:
         if amb:
             self.env.process(self.release_ambulance(amb, loc))
         self.fail(p, "no_capacity")
+
+    def leg(self, amb_id: str, minutes: float, frm: str, to: str, phase: str) -> None:
+        """Record a vehicle movement for replay only; it has no effect on the simulation."""
+        self.amb_legs.append([amb_id, round(self.env.now, 4), round(self.env.now + minutes / 60.0, 4), frm, to, phase])
 
     def fail(self, p: Patient, reason: str) -> None:
         self.waiting.discard(p.id)
@@ -850,6 +859,7 @@ class Simulation:
                 for p in self.patients
             ],
             "ambulance_minutes": round(self.ambulance_minutes, 1),
+            "ambulance_legs": self.amb_legs,
             "supply_cycles": len(self.supply_log),
             "disruption_windows": [(e["start_hour"], min(self.duration, e["start_hour"] + e["duration_hours"])) for e in self.events_cfg],
         }

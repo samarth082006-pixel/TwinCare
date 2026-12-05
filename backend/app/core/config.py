@@ -30,9 +30,36 @@ class Settings:
     )
     # Optional regex, e.g. for Vercel preview deployments: https://twincare-.*\.vercel\.app
     cors_origin_regex: str | None = field(default_factory=lambda: os.getenv("TWINCARE_CORS_ORIGIN_REGEX") or None)
+    # PostgreSQL connection string. When set, it replaces the SQLite file (use it on hosts with ephemeral disks).
+    database_url: str | None = field(default_factory=lambda: os.getenv("DATABASE_URL") or None)
+    # LLM narration provider: "openai_compatible" (any open-source model behind an OpenAI-compatible
+    # chat-completions endpoint: Ollama, vLLM, LM Studio, or a hosted open-model API), "anthropic", or "none".
+    # "auto" picks openai_compatible when TWINCARE_LLM_BASE_URL is set, anthropic when ANTHROPIC_API_KEY is set, else none.
+    llm_provider: str = field(default_factory=lambda: os.getenv("TWINCARE_LLM_PROVIDER", "auto").lower())
+    llm_base_url: str | None = field(default_factory=lambda: (os.getenv("TWINCARE_LLM_BASE_URL") or "").rstrip("/") or None)
+    llm_api_key: str | None = field(default_factory=lambda: os.getenv("TWINCARE_LLM_API_KEY") or None)
     anthropic_api_key: str | None = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY") or None)
-    llm_model: str = field(default_factory=lambda: os.getenv("TWINCARE_LLM_MODEL", "claude-opus-5-5"))
+    llm_model_override: str | None = field(default_factory=lambda: os.getenv("TWINCARE_LLM_MODEL") or None)
     llm_enabled: bool = field(default_factory=lambda: os.getenv("TWINCARE_LLM_ENABLED", "true").lower() == "true")
+    log_format: str = field(default_factory=lambda: os.getenv("TWINCARE_LOG_FORMAT", "text").lower())
+
+    @property
+    def resolved_llm_provider(self) -> str:
+        if not self.llm_enabled:
+            return "none"
+        if self.llm_provider in ("openai_compatible", "anthropic", "none"):
+            return self.llm_provider
+        if self.llm_base_url:
+            return "openai_compatible"
+        if self.anthropic_api_key:
+            return "anthropic"
+        return "none"
+
+    @property
+    def llm_model(self) -> str:
+        if self.llm_model_override:
+            return self.llm_model_override
+        return "claude-opus-5-5" if self.resolved_llm_provider == "anthropic" else "llama3.1:8b"
     network_seed: int = field(default_factory=lambda: int(os.getenv("TWINCARE_NETWORK_SEED", "2026")))
     max_trials: int = 30
 
