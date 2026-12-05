@@ -99,10 +99,10 @@ export function vehiclesOnRoads(time: number, legsBy: Map<string, Leg[]>, ambula
     if (state === "available" || state === "on_scene") {
       const c = at(to);
       if (!c) continue;
-      // parked vehicles at one place sit side by side, ~60 m apart
+      // parked vehicles at one place fan out ~250 m apart, so each stays visible when zoomed out
       const n = parked.get(to) || 0;
       parked.set(to, n + 1);
-      const ang = (n * 137.5 * Math.PI) / 180, rad = n === 0 ? 0.0004 : 0.0004 + 0.00025 * Math.sqrt(n);
+      const ang = (n * 137.5 * Math.PI) / 180, rad = 0.0006 + 0.0022 * Math.sqrt(n);
       out.push({ id: a.id, p: [c[0] + Math.cos(ang) * rad / Math.cos((c[1] * Math.PI) / 180), c[1] + Math.sin(ang) * rad], bearing: 0, state, from, to, legEnd, path: null, base: a.base_zone });
       continue;
     }

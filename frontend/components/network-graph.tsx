@@ -35,7 +35,7 @@ export const STATUS_INK: Record<string, string> = {
   operational: "var(--ink-2)", strained: "var(--warn)", degraded: "var(--serious)", critical: "var(--crit)", offline: "var(--crit)",
 };
 
-export const shortName = (n: string) => n.replace(/ (General|Medical Centre|Community Hospital|District Hospital|Clinic|Regional|Health Centre|Hospital)$/, "");
+export const shortName = (n: string) => n.replace(/( (General|Medical Centre|Community|District|Clinic|Regional|Health Centre|City|Hospital))+$/, "");
 
 /** Occupancy ring: the product's signature mark. */
 export function arcPath(cx: number, cy: number, r: number, frac: number) {

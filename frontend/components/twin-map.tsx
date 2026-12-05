@@ -12,6 +12,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, Map as MLMap, Marker } from "maplibre-gl";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Filters, Selection } from "@/components/network-graph";
+import { shortName } from "@/components/network-graph";
 import { districts, GeoVehicle, LngLat, loadRoutes, regionOutline, RouteBook, vehiclesOnRoads } from "@/lib/geo";
 import type { Leg, VehicleState } from "@/lib/playback";
 import type { NetworkView } from "@/lib/types";
@@ -197,12 +198,12 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
         const r = 15, C = 2 * Math.PI * r;
         const ring = `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="${r}" fill="#fff" stroke="#e2e8f0" stroke-width="4"/><circle cx="20" cy="20" r="${r}" fill="none" stroke="${col}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(occ * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 20 20)"/><path d="M17.5 12h5v5.5H28v5h-5.5V28h-5v-5.5H12v-5h5.5z" fill="${h.operational_status === "operational" ? "#dc2626" : col}"/></svg>`;
         const crit = h.operational_status === "critical" || h.operational_status === "offline";
-        place(h.id, [h.longitude, h.latitude], `${crit ? '<span class="tw-pulse"></span>' : ""}${ring}${compact ? "" : `<span class="tw-tag"><b>${esc(h.name)}</b><span><i style="background:${col}"></i>${Math.round(occ * 100)}% · ${h.occupied_beds}/${beds} beds${h.operational_status !== "operational" ? ` · ${h.operational_status}` : ""}</span></span>`}`,
+        place(h.id, [h.longitude, h.latitude], `${crit ? '<span class="tw-pulse"></span>' : ""}${ring}${compact ? "" : `<span class="tw-tag"><b class="tw-full">${esc(h.name)}</b><b class="tw-short">${esc(shortName(h.name))}</b><span><i style="background:${col}"></i>${Math.round(occ * 100)}% · ${h.occupied_beds}/${beds} beds${h.operational_status !== "operational" ? ` · ${h.operational_status}` : ""}</span></span>`}`,
           `${h.name}, ${Math.round(occ * 100)}% occupied, ${h.operational_status}`, "hospital", show, h.operational_status !== "operational");
       }
       for (const d of view.depots) {
         const bad = d.operational_status !== "operational";
-        place(d.id, [d.longitude, d.latitude], `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="3" width="24" height="24" rx="6" fill="#fff" stroke="${bad ? "#f97316" : "#8b5cf6"}" stroke-width="3"/><path d="M9 12.5 15 9l6 3.5v6L15 22l-6-3.5z M9 12.5l6 3.5 6-3.5 M15 16v6" fill="none" stroke="${bad ? "#f97316" : "#8b5cf6"}" stroke-width="1.6" stroke-linejoin="round"/></svg>${compact ? "" : `<span class="tw-tag"><b>${esc(d.name.replace(" Medical Supply", ""))}</b><span>${bad ? `<i style="background:#f97316"></i>${Math.round((d.capacity_factor ?? 1) * 100)}% capacity` : "Supply depot"}</span></span>`}`,
+        place(d.id, [d.longitude, d.latitude], `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="3" width="24" height="24" rx="6" fill="#fff" stroke="${bad ? "#f97316" : "#8b5cf6"}" stroke-width="3"/><path d="M9 12.5 15 9l6 3.5v6L15 22l-6-3.5z M9 12.5l6 3.5 6-3.5 M15 16v6" fill="none" stroke="${bad ? "#f97316" : "#8b5cf6"}" stroke-width="1.6" stroke-linejoin="round"/></svg>${compact ? "" : `<span class="tw-tag"><b class="tw-full">${esc(d.name.replace(" Medical Supply", ""))}</b><b class="tw-short">${esc(d.name.replace(" Medical Supply", ""))}</b><span>${bad ? `<i style="background:#f97316"></i>${Math.round((d.capacity_factor ?? 1) * 100)}% capacity` : "Supply depot"}</span></span>`}`,
           `${d.name}${bad ? `, ${Math.round((d.capacity_factor ?? 1) * 100)}% capacity` : ""}`, "depot", filters.kinds.depot, bad);
       }
       for (const [id, m] of markers.current) if (!seen.has(id)) { m.remove(); markers.current.delete(id); }
@@ -222,6 +223,7 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
       const vs: GeoVehicle[] = show && clock && legsBy
         ? vehiclesOnRoads(clock.time, legsBy, view.ambulances, book, at)
         : show ? view.ambulances.map((a) => ({ id: a.id, p: at(a.current_zone) || [0, 0], bearing: 0, state: (a.availability_status === "available" ? "available" : "dispatched") as VehicleState, from: a.current_zone, to: a.destination || a.current_zone, legEnd: null, path: null, base: a.base_zone })) : [];
+      if (!(clock && legsBy)) spreadStacked(vs);
       vsrc.setData({ type: "FeatureCollection", features: vs.map((v) => ({ type: "Feature", properties: { id: v.id, s: v.state, c: VEHICLE_HEX[v.state], sel: v.id === selId }, geometry: { type: "Point", coordinates: v.p } })) });
       psrc.setData({ type: "FeatureCollection", features: vs.filter((v) => v.path && v.path.length > 1).map((v) => ({ type: "Feature", properties: { c: VEHICLE_HEX[v.state], sel: v.id === selId }, geometry: { type: "LineString", coordinates: v.path! } })) });
       if (follow && selId) { const me = vs.find((v) => v.id === selId); if (me) map.jumpTo({ center: me.p }); }
@@ -293,6 +295,22 @@ function installLayers(map: MLMap, basemapRef: { current: Basemap }) {
     map.addLayer({ id: "tw-vehicle-label", type: "symbol", source: "tw-vehicles", filter: ["any", ["get", "sel"], [">=", ["zoom"], 14]], layout: {
       "text-field": ["get", "id"], "text-font": FONT_B, "text-size": 11, "text-offset": [0, 1.3], "text-anchor": "top", "text-allow-overlap": true,
     }, paint: { "text-color": night ? "#f8fafc" : "#0f172a", "text-halo-color": night ? "#0b1017" : "#ffffff", "text-halo-width": 1.5 } });
+  }
+}
+
+/** Without a replay, ambulances at the same base would draw as one dot: set them side by side (~250 m apart). */
+function spreadStacked(vs: { p: [number, number] | number[] }[]) {
+  const groups = new Map<string, number[]>();
+  vs.forEach((v, i) => {
+    const k = `${v.p[0].toFixed(5)},${v.p[1].toFixed(5)}`;
+    groups.set(k, [...(groups.get(k) || []), i]);
+  });
+  for (const idx of groups.values()) {
+    if (idx.length < 2) continue;
+    idx.forEach((i, n) => {
+      const off = (n - (idx.length - 1) / 2) * 0.0024;
+      vs[i].p = [vs[i].p[0] + off, vs[i].p[1]];
+    });
   }
 }
 
