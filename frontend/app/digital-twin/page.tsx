@@ -1,16 +1,16 @@
 "use client";
 
-import { RotateCcw, Search } from "lucide-react";
+import { ChevronDown, Layers, RotateCcw, Search } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Line, LineChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/charts";
-import { DEFAULT_FILTERS, EntityKind, Filters, GraphLegend, LinkKind, NetworkGraph, Projection, Selection } from "@/components/network-graph";
-import { ClockFace, EventFeed, Timeline, Transport, VehicleDetail, VehicleLayer, VehicleLegend } from "@/components/simulator";
-import { useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
-import { Button, Card, ConfirmDialog, Drawer, Empty, ErrorState, inputCls, KV, Loading, PageHeader, Segmented, StatusBadge, Tag, Toggle } from "@/components/ui";
+import { useEffect, useMemo, useState } from "react";
+import { DEFAULT_FILTERS, EntityKind, Filters, Selection } from "@/components/network-graph";
+import { Basemap, TwinMap } from "@/components/twin-map";
+import { EventFeed, Timeline, Transport, VehicleDetail } from "@/components/simulator";
+import { clock as fmtClock } from "@/lib/playback";
+import { Clock, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
+import { Button, ConfirmDialog, Drawer, Empty, ErrorState, inputCls, KV, Loading, Segmented, StatusBadge, Tag, Toggle } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
-import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
+import { fmt, pct, STRATEGY_LABEL } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useToast } from "@/lib/toast";
 import { useTwin } from "@/lib/twin-context";
@@ -37,7 +37,7 @@ export default function DigitalTwin() {
 
   const clock = useNewClock();
   const pbData = usePlaybackData(chosen);
-  const { hour, view: simView, views, legsBy } = usePlaybackView(clock, pbData.data);
+  const { hour, view: simView, legsBy } = usePlaybackView(clock, pbData.data);
   const initial = useApi<NetworkView>(chosen ? null : "/api/network?view=initial");
   const v = chosen ? simView : initial.data;
   const pb = pbData.data?.pb;
@@ -93,195 +93,177 @@ export default function DigitalTwin() {
   ] : [], [v]);
   const matches = query.trim() ? entities.filter((e) => `${e.id} ${e.name}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8) : [];
 
-  const overlay = useCallback((P: Projection, k: number) => (
-    pbData.data && v && filters.kinds.ambulance ? <VehicleLayer clock={clock} legsBy={legsBy} view={v} P={P} k={k} selection={selection} onSelect={select} /> : null
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [pbData.data, v, filters.kinds.ambulance, clock, legsBy, selection]);
-
-  const trend = useMemo(() => views.map((x) => ({
-    t: x.hour, occ: +(100 * x.summary.occupied_beds / Math.max(1, x.summary.total_beds)).toFixed(1),
-    overloaded: x.summary.overloaded_hospitals.length, short: x.summary.short_hospitals.length, busy: x.summary.active_ambulances,
-  })), [views]);
-
+  const [basemap, setBasemap] = useState<Basemap>("day");
+  const [tilt, setTilt] = useState(true);
+  const [follow, setFollow] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
   const setKind = (k: EntityKind, val: boolean) => setFilters((f) => ({ ...f, kinds: { ...f.kinds, [k]: val } }));
   const loading = chosen ? pbData.loading : initial.loading;
   const error = chosen ? pbData.error : initial.error;
+  const vehicleSel = selection?.kind === "ambulance" && /^A\d/.test(selection.id);
+  const glass = "border border-line bg-[color-mix(in_oklab,var(--surface)_94%,transparent)] shadow-[0_10px_30px_rgba(0,0,0,0.35)] backdrop-blur-md";
 
   return (
-    <>
-      <PageHeader
-        title="Digital Twin"
-        description="Replay any recorded run as it unfolded: facility state changes on the hour exactly as the engine recorded it, and every ambulance moves along its logged dispatches."
-        meta={
-          <>
-            <StatusBadge status={chosen ? "completed" : "idle"} label={chosen ? `${meta?.scenario_name || "Simulation"} · ${STRATEGY_LABEL[meta?.strategy || ""] || ""}` : "Initial network state"} />
-            {v && <StatusBadge status={v.network_status} label={`Network: ${v.network_status.replace("_", " ")}`} />}
-          </>
-        }
-        actions={
-          <>
-            {chosen && chosen !== activeId && <Button onClick={activate}>Show on dashboard</Button>}
-            <Button variant="danger" icon={<RotateCcw className="size-4" />} onClick={() => setConfirmReset(true)} disabled={!activeId}>Reset twin</Button>
-          </>
-        }
-      />
+    <div className="relative h-[calc(100dvh-3.5rem)] min-h-[620px] overflow-hidden bg-[var(--map-bg)]">
+      <h1 className="sr-only">Digital Twin</h1>
       <ConfirmDialog
         open={confirmReset} title="Reset the digital twin?" confirmLabel="Reset to initial state" danger
         body="The dashboard and twin will show the initial network state again. Stored simulations, experiments and reports are kept."
         onConfirm={reset} onCancel={() => setConfirmReset(false)}
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-4">
-        <label className="flex min-w-72 flex-1 flex-col gap-1 text-[13px] text-ink-3 sm:max-w-md">
-          Run
-          <select className={inputCls} value={chosen || "initial"} onChange={(e) => choose(e.target.value)}>
-            <option value="initial">Initial network state (no run)</option>
-            {completed.map((s) => (
-              <option key={s.id} value={s.id}>{s.scenario_name} · {STRATEGY_LABEL[s.strategy]} · seed {s.random_seed} · {when(s.completed_at)}{s.id === activeId ? " (active)" : ""}</option>
-            ))}
-          </select>
-        </label>
-        <div className="relative w-72">
-          <label className="flex flex-col gap-1 text-[13px] text-ink-3">
-            Find
-            <span className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
-              <input
-                className={`${inputCls} w-full pl-8`} placeholder="Hospital, zone, depot or ambulance" value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && matches[0]) { select({ kind: matches[0].kind, id: matches[0].id }); setQuery(""); } if (e.key === "Escape") setQuery(""); }}
-                aria-label="Find an entity on the map"
-              />
-            </span>
-          </label>
+      {v ? (
+        <TwinMap
+          className="absolute inset-0" view={v} selection={selection} onSelect={select} filters={filters} focus={focus}
+          clock={pb ? clock : undefined} legsBy={pb ? legsBy : undefined} basemap={basemap} tilt={tilt} follow={follow && vehicleSel}
+        />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center">
+          {error ? <div className="w-96"><ErrorState message={error} onRetry={chosen ? pbData.reload : initial.reload} /></div> : <span className="text-[13px] text-ink-3">{loading ? "Loading the twin…" : ""}</span>}
+        </div>
+      )}
+
+      {/* Left: run, search, layers */}
+      <div className={`absolute top-3 left-3 z-10 flex w-[340px] max-w-[calc(100%-24px)] flex-col gap-3 rounded-xl p-3 ${glass}`}>
+        <select className={`${inputCls} w-full`} value={chosen || "initial"} onChange={(e) => choose(e.target.value)} aria-label="Run shown">
+          <option value="initial">Initial network (no run)</option>
+          {completed.map((s) => (
+            <option key={s.id} value={s.id}>{s.scenario_name} · {STRATEGY_LABEL[s.strategy]} · seed {s.random_seed}{s.id === activeId ? " (active)" : ""}</option>
+          ))}
+        </select>
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
+          <input
+            className={`${inputCls} w-full pl-8`} placeholder="Find a hospital, area or ambulance" value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && matches[0]) { select({ kind: matches[0].kind, id: matches[0].id }); setQuery(""); } if (e.key === "Escape") setQuery(""); }}
+            aria-label="Find an entity on the map"
+          />
           {matches.length > 0 && (
             <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-line bg-surface shadow-lg" role="listbox">
               {matches.map((m) => (
                 <li key={m.kind + m.id}>
                   <button className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] hover:bg-surface-2" onClick={() => { select({ kind: m.kind, id: m.id }); setQuery(""); }}>
-                    <span className="text-ink">{m.name}</span><span className="num text-ink-3">{m.kind} · {m.id}</span>
+                    <span className="text-ink">{m.name}</span><span className="num text-[11px] text-ink-3">{m.kind}</span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
         </div>
-      </div>
-
-      <div className="mb-3 flex flex-col gap-3 text-[13px]">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <span className="w-14 text-ink-3">Show</span>
-          {(["hospital", "zone", "depot", "ambulance"] as EntityKind[]).map((k) => (
-            <Toggle key={k} checked={filters.kinds[k]} onChange={(val) => setKind(k, val)} label={k === "zone" ? "Zones" : `${k[0].toUpperCase()}${k.slice(1)}s`} />
-          ))}
-          <span className="h-5 w-px bg-line" />
-          {(["road", "referral", "supply"] as LinkKind[]).map((k) => (
-            <Toggle key={k} checked={filters.links[k]} onChange={(val) => setFilters((f) => ({ ...f, links: { ...f.links, [k]: val } }))} label={k === "road" ? "Roads" : k === "referral" ? "Referral links" : "Supply routes"} />
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="w-14 text-ink-3">Focus</span>
-          <Segmented label="Shade zones by" value={filters.shade} onChange={(val) => setFilters((f) => ({ ...f, shade: val }))} options={[{ value: "pressure", label: "Shade by pressure" }, { value: "vulnerability", label: "Shade by vulnerability" }]} />
-          <Segmented label="Operational status" value={filters.status} onChange={(val) => setFilters((f) => ({ ...f, status: val }))} options={[{ value: "all", label: "All statuses" }, { value: "problem", label: "Problems only" }]} />
-          <Segmented label="Capacity level" value={filters.capacity} onChange={(val) => setFilters((f) => ({ ...f, capacity: val }))} options={[{ value: "all", label: "Any capacity" }, { value: "high", label: "Occupancy ≥ 85%" }]} />
-          <Toggle checked={filters.disruptedOnly} onChange={(val) => setFilters((f) => ({ ...f, disruptedOnly: val }))} label="Active disruptions only" />
-        </div>
-      </div>
-
-      {error && !v ? <ErrorState message={error} onRetry={chosen ? pbData.reload : initial.reload} /> : loading || !v ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_380px]">
-          <div className="h-[660px] animate-pulse rounded-xl border border-line bg-[var(--map-bg)]" aria-label="Loading the twin" />
-          <div className="h-[660px] animate-pulse rounded-xl border border-line bg-surface" />
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_380px]">
-            <div className="min-w-0">
-              <NetworkGraph
-                view={v} selection={selection} onSelect={select} filters={filters} height={660} focus={focus} overlay={pb ? overlay : undefined} liveVehicles={!!pb}
-                hud={pb ? <ClockFace clock={clock} view={v} /> : undefined}
-              />
+        <button onClick={() => setLayersOpen((o) => !o)} aria-expanded={layersOpen} className="flex items-center justify-between text-[13px] text-ink-2 hover:text-ink">
+          <span className="flex items-center gap-2"><Layers className="size-4" aria-hidden />Layers and filters</span>
+          <ChevronDown className={`size-4 transition-transform ${layersOpen ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+        {layersOpen && (
+          <div className="flex flex-col gap-3 border-t border-line pt-3 text-[13px]">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+              {(["hospital", "zone", "depot", "ambulance"] as EntityKind[]).map((k) => (
+                <Toggle key={k} checked={filters.kinds[k]} onChange={(val) => setKind(k, val)} label={{ hospital: "Hospitals", zone: "Districts", depot: "Depots", ambulance: "Ambulances" }[k]} />
+              ))}
+              <Toggle checked={filters.links.supply} onChange={(val) => setFilters((f) => ({ ...f, links: { ...f.links, supply: val } }))} label="Supply routes" />
+              <Toggle checked={filters.links.referral} onChange={(val) => setFilters((f) => ({ ...f, links: { ...f.links, referral: val } }))} label="Referrals" />
             </div>
-            <div className="flex h-[660px] flex-col overflow-hidden rounded-xl border border-line bg-surface">
-              {selection ? (
-                <Drawer open title={entityTitle(v, selection)} onClose={() => setSelection(null)}>
-                  {selection.kind === "ambulance" && /^A\d/.test(selection.id) && pb
-                    ? <VehicleDetail clock={clock} legsBy={legsBy} view={v} id={selection.id} />
-                    : <EntityDetail view={v} sel={selection} simId={chosen} hour={hour} onPickAmbulance={(id) => select({ kind: "ambulance", id })} />}
-                </Drawer>
-              ) : (
+            <Segmented label="Shade districts by" value={filters.shade} onChange={(val) => setFilters((f) => ({ ...f, shade: val }))} options={[{ value: "pressure", label: "Pressure" }, { value: "vulnerability", label: "Vulnerability" }]} />
+            <Segmented label="Hospitals shown" value={filters.status} onChange={(val) => setFilters((f) => ({ ...f, status: val }))} options={[{ value: "all", label: "All hospitals" }, { value: "problem", label: "Problems only" }]} />
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented label="Map style" value={basemap} onChange={setBasemap} options={[{ value: "day", label: "Day" }, { value: "night", label: "Night" }]} />
+          <Segmented label="Perspective" value={tilt ? "3d" : "2d"} onChange={(x) => setTilt(x === "3d")} options={[{ value: "3d", label: "3D" }, { value: "2d", label: "2D" }]} />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
+          {chosen && chosen !== activeId ? <Button size="sm" variant="ghost" onClick={activate}>Show on dashboard</Button> : <span className="text-[12px] text-ink-3">{chosen ? "Shown on the dashboard" : "Before any disruption"}</span>}
+          <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => setConfirmReset(true)} disabled={!activeId}>Reset</Button>
+        </div>
+      </div>
+
+      {/* Top centre: the operations clock */}
+      {pb && v && <SimClock clock={clock} view={v} name={meta?.scenario_name || pb.scenario_name} strategy={STRATEGY_LABEL[meta?.strategy || pb.strategy] || ""} glass={glass} />}
+
+      {/* Right: inspector */}
+      {v && (
+        <aside className={`absolute top-3 right-3 bottom-3 z-10 hidden w-[380px] flex-col overflow-hidden rounded-xl lg:flex ${glass}`} aria-label="Inspector">
+          {selection ? (
+            <Drawer open title={entityTitle(v, selection)} onClose={() => setSelection(null)}>
+              {vehicleSel && pb ? (
                 <>
-                  {pb && (
-                    <div className="border-b border-line px-4 py-3">
-                      <Segmented label="Side panel" value={pane} onChange={setPane} options={[{ value: "feed", label: "Live feed" }, { value: "summary", label: "Network summary" }]} />
-                    </div>
-                  )}
-                  <div className="min-h-0 flex-1 overflow-y-auto p-4">
-                    {pb && pane === "feed" ? (
-                      <EventFeed clock={clock} feed={pb.feed} onPick={(e) => {
-                        const id = e.entity!;
-                        const kind = id.startsWith("H") ? "hospital" : id.startsWith("Z") ? "zone" : id.startsWith("D") ? "depot" : id.startsWith("A") ? "ambulance" : null;
-                        if (kind) select({ kind, id });
-                      }} />
-                    ) : (
-                      <Summary v={v} chosen={!!chosen} />
-                    )}
-                  </div>
+                  <label className="mb-4 flex items-center gap-2 text-[13px] text-ink-2"><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="accent-[var(--accent)]" />Follow this ambulance</label>
+                  <VehicleDetail clock={clock} legsBy={legsBy} view={v} id={selection.id} />
                 </>
-              )}
-            </div>
-          </div>
-
-          {pb ? (
-            <div className="mt-3 rounded-xl border border-line bg-surface px-5 py-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <Transport clock={clock} />
-                <span className="text-[12px] text-ink-3">Space plays or pauses · ← → step one hour · scroll or drag the map to zoom and pan</span>
+              ) : <EntityDetail view={v} sel={selection} simId={chosen} hour={hour} onPickAmbulance={(id) => select({ kind: "ambulance", id })} />}
+            </Drawer>
+          ) : (
+            <>
+              <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                {pb ? <Segmented label="Side panel" value={pane} onChange={setPane} options={[{ value: "feed", label: "Live feed" }, { value: "summary", label: "Network" }]} /> : <h2 className="text-[14px] font-medium">Network</h2>}
               </div>
-              <Timeline clock={clock} pb={pb} />
-            </div>
-          ) : !chosen && (
-            <p className="mt-3 text-[13px] text-ink-3">Showing the network before any disruption. Choose a run above to replay it, or <Link href="/scenarios" className="text-accent hover:underline">run a scenario</Link>.</p>
+              <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                {pb && pane === "feed" ? (
+                  <EventFeed clock={clock} feed={pb.feed} onPick={(e) => {
+                    const id = e.entity!;
+                    const kind = id.startsWith("H") ? "hospital" : id.startsWith("Z") ? "zone" : id.startsWith("D") ? "depot" : id.startsWith("A") ? "ambulance" : null;
+                    if (kind) select({ kind, id });
+                  }} />
+                ) : <Summary v={v} chosen={!!chosen} />}
+              </div>
+              <div className="border-t border-line px-4 py-3"><MapKey /></div>
+            </>
           )}
-          <div className="mt-3 flex flex-col gap-2 px-1">
-            <GraphLegend shade={filters.shade} />
-            {pb && filters.kinds.ambulance && <VehicleLegend />}
-          </div>
-        </>
+        </aside>
       )}
 
-      {pb && trend.length > 0 && (
-        <Card className="mt-4" title="Network state over the run" subtitle="Hourly snapshots recorded by the simulation engine. The dashed line follows the replay.">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <ChartFrame title="Network bed occupancy" unit="% of usable beds" height={200}>
-              <ResponsiveContainer>
-                <LineChart data={trend} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
-                  <CartesianGrid {...gridProps} />
-                  <XAxis dataKey="t" {...axisProps} tickFormatter={(t) => `${t}h`} minTickGap={24} />
-                  <YAxis {...axisProps} domain={[0, 100]} />
-                  <Tooltip {...tooltipProps} labelFormatter={(t) => `Hour ${t}`} formatter={(val) => [`${val}%`, "Occupancy"]} />
-                  <ReferenceLine x={hour} stroke="var(--ink-3)" strokeDasharray="4 4" />
-                  <Line dataKey="occ" stroke="var(--s1)" strokeWidth={2} dot={false} isAnimationActive={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </ChartFrame>
-            <ChartFrame title="Facilities overloaded or short of supplies" unit="facilities" height={200} legend={[{ label: "Overloaded (≥ 90%)", color: "var(--s1)" }, { label: "Supply shortage", color: "var(--s2)" }]}>
-              <ResponsiveContainer>
-                <LineChart data={trend} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
-                  <CartesianGrid {...gridProps} />
-                  <XAxis dataKey="t" {...axisProps} tickFormatter={(t) => `${t}h`} minTickGap={24} />
-                  <YAxis {...axisProps} allowDecimals={false} domain={[0, 8]} />
-                  <Tooltip {...tooltipProps} labelFormatter={(t) => `Hour ${t}`} />
-                  <ReferenceLine x={hour} stroke="var(--ink-3)" strokeDasharray="4 4" />
-                  <Line dataKey="overloaded" name="Overloaded" stroke="var(--s1)" strokeWidth={2} dot={false} type="stepAfter" isAnimationActive={false} />
-                  <Line dataKey="short" name="Supply shortage" stroke="var(--s2)" strokeWidth={2} dot={false} type="stepAfter" isAnimationActive={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </ChartFrame>
+      {/* Bottom: transport and timeline */}
+      {pb && (
+        <div className={`absolute bottom-3 left-3 z-10 rounded-xl px-4 pt-3 pb-2 right-3 lg:right-[404px] ${glass}`}>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <Transport clock={clock} />
+            <span className="hidden text-[12px] text-ink-3 xl:inline">Space to play · ← → one hour · drag to pan, right-drag to tilt</span>
           </div>
-        </Card>
+          <Timeline clock={clock} pb={pb} legend={false} />
+        </div>
       )}
-    </>
+      {!chosen && v && (
+        <div className={`absolute bottom-3 left-3 z-10 rounded-xl px-4 py-3 text-[13px] text-ink-2 ${glass}`}>
+          Showing the network before any disruption. Choose a run in the top-left panel to replay it, or <Link href="/scenarios" className="text-accent hover:underline">run a scenario</Link>.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SimClock({ clock, view, name, strategy, glass }: { clock: Clock; view: NetworkView; name: string; strategy: string; glass: string }) {
+  const minute = useClock(clock, (c) => Math.floor(c.time * 60));
+  const c = fmtClock(minute / 60);
+  return (
+    <div className={`pointer-events-none absolute top-3 left-1/2 z-10 hidden -translate-x-1/2 items-center gap-4 rounded-xl px-4 py-2 md:flex ${glass}`}>
+      <div className="text-right">
+        <div className="max-w-56 truncate text-[12px] text-ink-2">{name}</div>
+        <div className="text-[11px] text-ink-3">{strategy}</div>
+      </div>
+      <div className="h-8 w-px bg-line" />
+      <div>
+        <div className="num text-[22px] leading-6 font-medium text-ink">{c.hhmm}</div>
+        <div className="num text-[11px] text-ink-3">Day {c.day} · {c.tplus}</div>
+      </div>
+      <StatusBadge status={view.network_status} label={view.network_status.replace("_", " ")} />
+    </div>
+  );
+}
+
+function MapKey() {
+  const dot = (c: string, ring = false) => <span className="inline-block size-2.5 rounded-full" style={ring ? { border: `2px solid ${c}` } : { background: c, boxShadow: "0 0 0 1.5px #fff inset" }} />;
+  return (
+    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px] text-ink-3">
+      <span className="flex items-center gap-1.5">{dot("#e5484d")}Carrying a patient</span>
+      <span className="flex items-center gap-1.5">{dot("#f2a900")}Driving to a patient</span>
+      <span className="flex items-center gap-1.5">{dot("#f97316")}On scene / handover</span>
+      <span className="flex items-center gap-1.5">{dot("#3b82f6")}Returning to base</span>
+      <span className="flex items-center gap-1.5">{dot("#64748b")}Available</span>
+      <span className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-3.5 bg-[#e5484d]" />Road closed</span>
+      <span className="col-span-2 flex items-center gap-1.5">Hospital ring = bed occupancy; districts shade with demand pressure</span>
+      <span className="col-span-2 text-[11px]">Synthetic facilities on a real street map. Vehicle positions between logged dispatch and arrival times are interpolated along the road route. Map data © OpenStreetMap.</span>
+    </div>
   );
 }
 

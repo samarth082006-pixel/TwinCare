@@ -5,15 +5,16 @@
    Clock, so they stay in step with each other and with any other map on the page. */
 
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
-import { memo, useCallback as useCb, useMemo, useRef } from "react";
-import { DEFAULT_FILTERS, NetworkGraph, type Projection, type Selection } from "@/components/network-graph";
+import { memo, useMemo, useRef } from "react";
+import { DEFAULT_FILTERS, type Projection, type Selection } from "@/components/network-graph";
+import { TwinMap } from "@/components/twin-map";
 import { Segmented, StatusBadge } from "@/components/ui";
 import { clock as fmtClock, FeedEvent, Leg, Playback, VEHICLE_LABEL, Vehicle, VehicleState, vehiclesAt } from "@/lib/playback";
 import type { NetworkView } from "@/lib/types";
 import { Clock, SPEEDS, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
 
 export const VEHICLE_INK: Record<VehicleState, string> = {
-  available: "var(--ink-3)", dispatched: "var(--warn)", on_scene: "var(--serious)", transporting: "var(--accent)", returning: "var(--ink-2)",
+  available: "#64748b", dispatched: "#f2a900", on_scene: "#f97316", transporting: "#e5484d", returning: "#3b82f6",
 };
 
 const STATUS_BAND: Record<string, string> = {
@@ -172,7 +173,7 @@ export function Transport({ clock }: { clock: Clock }) {
 
 /* ------------------------------------------------------------------ timeline */
 
-export const Timeline = memo(function Timeline({ clock, pb }: { clock: Clock; pb: Playback }) {
+export const Timeline = memo(function Timeline({ clock, pb, legend = true }: { clock: Clock; pb: Playback; legend?: boolean }) {
   const ref = useRef<SVGSVGElement>(null);
   const D = pb.duration;
   const unmet = useMemo(() => pb.frames.map((f) => Object.values(f.zones).reduce((a, z) => a + z.unmet, 0)), [pb]);
@@ -215,13 +216,13 @@ export const Timeline = memo(function Timeline({ clock, pb }: { clock: Clock; pb
       <div className="mt-1 flex justify-between text-[11px] text-ink-3">
         {Array.from({ length: Math.floor(D / 12) + 1 }, (_, i) => i * 12).map((t) => <span key={t} className="num">{t}h</span>)}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-3">
+      {legend && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-3">
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in oklab, var(--crit) 35%, transparent)" }} />Unmet demand per hour (peak {maxU})</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in oklab, var(--warn) 18%, transparent)" }} />Disruption window</span>
         {(["normal", "under_pressure", "critical", "recovering"] as const).map((s) => (
           <span key={s} className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: STATUS_BAND[s] }} />{s.replace("_", " ")}</span>
         ))}
-      </div>
+      </div>}
     </div>
   );
 });
@@ -273,14 +274,14 @@ export function EventFeed({ clock, feed, onPick }: { clock: Clock; feed: FeedEve
 function ReplayPane({ clock, simId, title }: { clock: Clock; simId: string; title: string }) {
   const d = usePlaybackData(simId);
   const { view, legsBy } = usePlaybackView(clock, d.data);
-  const overlay = useCb((P: Projection, k: number) => (view ? <VehicleLayer clock={clock} legsBy={legsBy} view={view} P={P} k={k} selection={null} /> : null), [clock, legsBy, view]);
   if (d.error) return <p className="text-[13px] text-crit">{d.error}</p>;
   if (!view) return <div className="h-[440px] animate-pulse rounded-xl border border-line bg-[var(--map-bg)]" />;
   const unmet = Object.values(d.data!.pb.frames[Math.min(d.data!.pb.frames.length - 1, view.hour)].zones).reduce((a, z) => a + z.unmet, 0);
   return (
     <div className="min-w-0">
-      <NetworkGraph view={view} filters={DEFAULT_FILTERS} height={440} overlay={overlay} liveVehicles zoomable={false}
-        hud={<ClockFace clock={clock} view={view} label={title} />} />
+      <TwinMap view={view} filters={DEFAULT_FILTERS} clock={clock} legsBy={legsBy} compact className="relative h-[440px] rounded-xl border border-line">
+        <div className="pointer-events-none absolute top-3 left-3 z-10"><ClockFace clock={clock} view={view} label={title} /></div>
+      </TwinMap>
       <p className="mt-2 text-[12px] text-ink-3">
         Hour {view.hour}: <span className="num text-ink-2">{view.summary.overloaded_hospitals.length}</span> overloaded ·{" "}
         <span className="num text-ink-2">{view.summary.short_hospitals.length}</span> short of supplies ·{" "}

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/charts";
-import { GraphLegend, NetworkGraph, OccupancyRing, STATUS_INK, shortName } from "@/components/network-graph";
+import { DEFAULT_FILTERS, OccupancyRing, STATUS_INK, shortName } from "@/components/network-graph";
+import { TwinMap } from "@/components/twin-map";
 import { Button, Card, cx, ErrorState, Loading, PageHeader, Segmented, StatusBadge } from "@/components/ui";
 import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -80,9 +81,9 @@ export default function Dashboard() {
             <Link href="/digital-twin" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Open Digital Twin <ArrowUpRight className="size-3.5" aria-hidden /></Link>
           </div>
           <div className="px-3">
-            {map.data ? <NetworkGraph view={map.data} height={420} compact /> : map.error ? <div className="p-2"><ErrorState message={map.error} onRetry={map.reload} /></div> : <div className="h-[420px] rounded-xl bg-[var(--map-bg)]" />}
+            {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact className="relative h-[420px] rounded-xl" /> : map.error ? <div className="p-2"><ErrorState message={map.error} onRetry={map.reload} /></div> : <div className="h-[420px] rounded-xl bg-[var(--map-bg)]" />}
           </div>
-          <div className="px-5 pt-3 pb-4"><GraphLegend /></div>
+          <p className="px-5 pt-3 pb-4 text-[12px] text-ink-3">Synthetic hospitals and depots on a real street map. Rings show bed occupancy; districts shade with demand pressure.</p>
         </section>
 
         <div className="flex min-w-0 flex-col gap-4">

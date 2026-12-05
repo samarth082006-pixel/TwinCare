@@ -31,8 +31,11 @@ test("navigate, build a scenario, launch it and replay it in the twin", async ({
   await page.getByRole("link", { name: "Open in Digital Twin" }).click();
   await expect(page.getByRole("heading", { name: "Digital Twin" })).toBeVisible();
   const opt = await page.locator("option", { hasText: scenarioName }).first().getAttribute("value");
-  await page.getByLabel("Run").selectOption(opt!);
-  await expect(page.locator("g[aria-label=Ambulances] rect")).toHaveCount(20);
+  await page.getByLabel("Run shown").selectOption(opt!);
+  // the street map loads with every hospital and depot placed on it
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await expect(page.locator(".tw-hospital")).toHaveCount(8);
+  await expect(page.locator(".tw-depot")).toHaveCount(2);
   await page.getByRole("button", { name: "Forward one hour" }).click();
   await page.getByRole("button", { name: "Forward one hour" }).click();
   await expect(page.getByText("T+02:00").first()).toBeVisible();

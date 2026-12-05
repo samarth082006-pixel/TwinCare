@@ -55,6 +55,17 @@ cd frontend && npm run test:e2e                     # browser journey (Playwrigh
 
 The PostgreSQL repository test runs against a real embedded server when the `pgserver` package is installed (`pip install pgserver`); otherwise it is skipped.
 
+## The map
+
+The Digital Twin draws the synthetic network on a real street map of Bengaluru (MapLibre GL with
+OpenFreeMap vector tiles, map data © OpenStreetMap contributors). Hospitals, depots and service
+districts are synthetic and are only placed on the real map. Ambulances move along real road routes
+between logged dispatch and arrival times. These routes were computed once with the public OSRM
+demo server and committed as `frontend/public/geo/routes.json`, so the app makes no routing calls
+at runtime. The routes are only for drawing: travel times in the simulation still come from the
+synthetic road graph. To rebuild them after changing node positions, run
+`python backend/scripts/build_routes.py`, which takes about five minutes at one request per second.
+
 ## The research workflow
 
 1. **Scenario Laboratory**: start from a template (Heatwave, Compound Emergency, Operation Blackout and others) or build a compound scenario. Validate it, save it and launch it. Progress streams live over server-sent events.

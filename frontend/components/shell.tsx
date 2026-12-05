@@ -194,6 +194,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [menu, setMenu] = useState(false);
+  const bleed = pathname === "/digital-twin"; // the simulator takes the whole viewport
   useEffect(() => {
     if (!menu) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
@@ -216,12 +217,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       </AnimatePresence>
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onMenu={() => setMenu(true)} />
-        <motion.main id="main" key={pathname} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="print-full mx-auto w-full max-w-[1520px] flex-1 px-4 pt-6 pb-10 lg:px-8 lg:pt-8">
+        <motion.main id="main" key={pathname} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className={bleed ? "w-full flex-1" : "print-full mx-auto w-full max-w-[1520px] flex-1 px-4 pt-6 pb-10 lg:px-8 lg:pt-8"}>
           {children}
         </motion.main>
-        <footer className="no-print border-t border-line px-4 py-3 lg:px-8 text-[12px] text-ink-3">
+        {!bleed && <footer className="no-print border-t border-line px-4 py-3 lg:px-8 text-[12px] text-ink-3">
           Research prototype. All entities and data are synthetic. Not a clinical or operational decision system.
-        </footer>
+        </footer>}
       </div>
     </div>
   );
