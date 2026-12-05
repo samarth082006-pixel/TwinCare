@@ -2,6 +2,7 @@ services:
   - type: web
     name: twincare-api
     runtime: python
+    plan: free
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
@@ -9,15 +10,14 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
+      # Free instances have no persistent disk: the SQLite file lives on the
+      # ephemeral filesystem and resets on restart or redeploy.
       - key: TWINCARE_DB_PATH
-        value: /var/data/twincare.db
+        value: ./data/twincare.db
       - key: TWINCARE_CORS_ORIGINS
-        sync: false
+        value: http://localhost:3000
+      # Allows the Vercel production and preview URLs of the twincare project.
       - key: TWINCARE_CORS_ORIGIN_REGEX
-        sync: false
+        value: https://twincare[a-z0-9-]*\.vercel\.app
       - key: ANTHROPIC_API_KEY
         sync: false
-    disk:
-      name: twincare-data
-      mountPath: /var/data
-      sizeGB: 1

@@ -11,16 +11,16 @@ The frontend and backend deploy separately. The frontend calls the backend at `N
 - start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 - health check: `/api/health`
 
-Environment variables to set in the Render dashboard:
+The blueprint targets Render's **free** instance. Environment variables:
 
 | Variable | Value |
 |---|---|
-| `TWINCARE_CORS_ORIGINS` | your Vercel production URL, e.g. `https://twincare.vercel.app` |
-| `TWINCARE_CORS_ORIGIN_REGEX` | optional, for preview URLs, e.g. `https://twincare-.*\.vercel\.app` |
-| `TWINCARE_DB_PATH` | a path on a persistent disk, e.g. `/var/data/twincare.db` |
-| `ANTHROPIC_API_KEY` | optional; enables the narrative layer only |
+| `TWINCARE_CORS_ORIGINS` | `http://localhost:3000` (add a custom domain here if you use one) |
+| `TWINCARE_CORS_ORIGIN_REGEX` | `https://twincare[a-z0-9-]*\.vercel\.app` (preset; covers the Vercel production and preview URLs) |
+| `TWINCARE_DB_PATH` | `./data/twincare.db` |
+| `ANTHROPIC_API_KEY` | optional; enables the narrative layer only. Render prompts for it, and it can be left empty |
 
-SQLite needs a persistent disk to keep scenarios, experiments and reports across deploys; the blueprint mounts one at `/var/data`. Without a disk the service still works, but its data resets on each deploy.
+Free instances have no persistent disk, so stored scenarios, simulations, experiments and reports reset whenever the service restarts or redeploys. The instance also sleeps after about 15 idle minutes, and the first request afterwards takes around a minute. For persistent data, switch to a paid instance, add a disk mounted at `/var/data`, and set `TWINCARE_DB_PATH=/var/data/twincare.db`.
 
 Background jobs (simulations, experiments, Red Team search) run in a thread pool inside the web process. Run a single instance; jobs interrupted by a restart are marked failed on startup.
 
