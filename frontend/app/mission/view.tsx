@@ -5,7 +5,7 @@
    Every number comes from the recorded runs; the story only decides the order they are shown in. */
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Check, FastForward, FileText, RotateCcw, ShieldCheck, Swords } from "lucide-react";
+import { Ambulance, ArrowLeft, ArrowRight, BedDouble, Check, FastForward, FileText, GitFork, type LucideIcon, Package, RotateCcw, Scale, ShieldCheck, Swords, UserX } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { CountUp, Ring } from "@/components/animated";
@@ -19,8 +19,8 @@ import { useApi, useJobStream } from "@/lib/hooks";
 import { clock as fmtClock } from "@/lib/playback";
 import { useToast } from "@/lib/toast";
 import { useTwin } from "@/lib/twin-context";
-import type { Exercise, Fix, NetworkView, Problem, Scenario, Template } from "@/lib/types";
-import { useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
+import type { Exercise, Fix, Metrics, NetworkView, Problem, Scenario, SeriesRow, Template } from "@/lib/types";
+import { useBusyAmbulances, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
 
 const STEPS = ["Choose", "The night", "Red Team", "Blue Team", "Results"];
 
@@ -36,14 +36,10 @@ const OUTCOME: Record<NonNullable<Problem["outcome"]>, { label: string; ink: str
   worse: { label: "Worse", ink: "text-crit-ink" },
   external: { label: "Caused by the emergency", ink: "text-ink-3" },
 };
-const COMPARE: { key: string; label: string }[] = [
-  { key: "unmet_fraction", label: "Share of patients not admitted" },
-  { key: "avg_wait_hours", label: "Average wait for a bed" },
-  { key: "overload_hours", label: "Hospital-hours over safe capacity" },
-  { key: "shortage_hours", label: "Hospital-hours short of supplies" },
-  { key: "access_disparity", label: "Gap between best- and worst-served areas" },
-  { key: "cascade_max_depth", label: "Longest chain of knock-on failures" },
-];
+type Dir = "better" | "worse" | "same";
+const DIR: Record<Dir, { label: string; ink: string }> = {
+  better: { label: "Better", ink: "text-ok-ink" }, worse: { label: "Worse", ink: "text-crit-ink" }, same: { label: "No change", ink: "text-ink-2" },
+};
 
 function measure(p: Problem, v: number | undefined) {
   if (v === undefined || v === null) return "–";
@@ -51,6 +47,52 @@ function measure(p: Problem, v: number | undefined) {
   if (p.kind === "zone_no_ambulance") return `${v} calls`;
   if (p.kind === "cascade_depth") return `${v} steps`;
   return `${v} h`;
+}
+
+// ----------------------------------------------------------------- the six fronts
+/* An emergency does not only fill beds. Each front below is read straight from the recorded
+   run's metrics and hourly series; lower is better on every one. */
+type Side = { m: Metrics; rows: SeriesRow[] };
+type Front = { key: string; name: string; icon: LucideIcon; caption: string; value: (s: Side) => number; show: (v: number) => string; detail: (s: Side) => string; same?: number };
+const reason = (m: Metrics, k: string) => ((m.unmet_by_reason as Record<string, number> | undefined) || {})[k] || 0;
+const maxOf = (rows: SeriesRow[], f: (r: SeriesRow) => number) => rows.reduce((a, r) => Math.max(a, f(r)), 0);
+const nHospitals = (rows: SeriesRow[]) => Object.keys(rows[0]?.hospital_occ || {}).length || 8;
+const FRONTS: Front[] = [
+  { key: "patients", name: "Patients", icon: UserX, caption: "not treated in time",
+    value: ({ m }) => m.unmet_demand, show: (v) => v.toLocaleString("en-GB"),
+    detail: ({ m }) => `${reason(m, "no_capacity").toLocaleString("en-GB")} found no bed · ${reason(m, "no_ambulance").toLocaleString("en-GB")} got no ambulance` },
+  { key: "hospitals", name: "Hospitals", icon: BedDouble, caption: "hospital-hours above safe occupancy",
+    value: ({ m }) => m.overload_hours, show: (v) => `${v} h`,
+    detail: ({ rows }) => { const n = maxOf(rows, (r) => r.overloaded); return n ? `Up to ${n} of ${nHospitals(rows)} hospitals over 90% at once` : "No hospital went over 90%"; } },
+  { key: "ambulances", name: "Ambulances", icon: Ambulance, caption: "hours with every ambulance busy",
+    value: ({ rows }) => rows.filter((r) => r.fleet && r.busy_ambulances >= r.fleet).length, show: (v) => `${v} h`,
+    detail: ({ m }) => `Up to ${m.peak_waiting ?? "–"} patients waiting · average wait ${metric("avg_wait_hours", m.avg_wait_hours)}` },
+  { key: "supplies", name: "Supplies", icon: Package, caption: "hospital-hours short of supplies",
+    value: ({ m }) => m.shortage_hours, show: (v) => `${v} h`,
+    detail: ({ rows }) => { const n = maxOf(rows, (r) => r.short); return n ? `Up to ${n} hospital${n === 1 ? "" : "s"} short at once` : "No hospital ran short"; } },
+  { key: "fairness", name: "Fairness", icon: Scale, caption: "points between best- and worst-served district", same: 0.5,
+    value: ({ m }) => Math.round(m.access_disparity * 1000) / 10, show: (v) => `${v.toFixed(1)} pts`,
+    detail: ({ m }) => `Most vulnerable districts ${(m.vulnerable_gap * 100).toFixed(1)} pts worse than the rest` },
+  { key: "knockon", name: "Knock-on failures", icon: GitFork, caption: "steps in the longest chain of failures",
+    value: ({ m }) => m.cascade_max_depth, show: (v) => `${v}`,
+    detail: ({ m }) => `${m.redirects.toLocaleString("en-GB")} patients turned away and sent elsewhere` },
+];
+const sideOf = (ex: Exercise, which: "attack" | "defended"): Side | null => {
+  const m = ex[which]?.metrics, rows = ex[`${which}_series`]?.rows;
+  return m && rows ? { m, rows } : null;
+};
+
+function FrontTile({ f, s, i }: { f: Front; s: Side; i: number }) {
+  const v = f.value(s);
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.07, duration: 0.4 }}
+      className="rounded-2xl border border-line bg-surface p-4">
+      <div className="flex items-center gap-2 text-[13px] text-ink-2"><f.icon className="size-4 text-ink-3" aria-hidden />{f.name}</div>
+      <div className={cx("display num mt-2 text-[38px]", v > 0 ? "text-warn-ink" : "text-ink-3")}>{f.show(v)}</div>
+      <div className="text-[12.5px] text-ink-2">{f.caption}</div>
+      <div className="mt-2 text-[12px] leading-snug text-ink-3">{f.detail(s)}</div>
+    </motion.div>
+  );
 }
 
 // ----------------------------------------------------------------- shell of the story
@@ -308,9 +350,16 @@ function NightReplay({ ex, simId, onNext }: { ex: Exercise; simId: string; onNex
     for (const f of d.data?.pb.frames || []) { sum += Object.values(f.zones).reduce((a, z) => a + z.unmet, 0); out.push(sum); }
     return out;
   }, [d.data]);
-  const m = ex.attack?.metrics;
+  const busy = useBusyAmbulances(clock, d.data ? legsBy : null);
+  const side = sideOf(ex, "attack");
   const soFar = cumulative[Math.min(cumulative.length - 1, hour)] ?? 0;
   const c = fmtClock(minute / 60);
+  const live = view ? [
+    { label: "patients not treated so far", value: soFar.toLocaleString("en-GB"), bad: soFar > 0 },
+    { label: "ambulances out now", value: `${busy ?? view.summary.active_ambulances}/${view.summary.ambulances}`, bad: (busy ?? 0) >= view.summary.ambulances },
+    { label: "hospitals over safe capacity", value: `${view.summary.overloaded_hospitals.length}/${view.summary.hospitals}`, bad: view.summary.overloaded_hospitals.length > 0 },
+    { label: "hospitals short of supplies", value: `${view.summary.short_hospitals.length}`, bad: view.summary.short_hospitals.length > 0 },
+  ] : [];
 
   return (
     <div className="relative flex flex-1 flex-col">
@@ -319,7 +368,7 @@ function NightReplay({ ex, simId, onNext }: { ex: Exercise; simId: string; onNex
         {d.error && <div className="p-6"><ErrorState message={d.error} /></div>}
       </div>
       <div className="pointer-events-none relative z-10 flex flex-1 flex-col justify-between p-6 lg:p-10">
-        <div className="pointer-events-auto w-fit max-w-[560px] rounded-3xl border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.86)] p-6 shadow-[var(--shadow-float)] backdrop-blur-md">
+        <div className={cx("pointer-events-auto rounded-3xl", ended && side ? "w-full max-w-[920px]" : "w-fit max-w-[560px]", "border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.86)] p-6 shadow-[var(--shadow-float)] backdrop-blur-md")}>
           <p className="text-[14px] text-ink-2">{ex.scenario_name}</p>
           <div className="mt-1 flex items-baseline gap-3">
             <span className="display num text-[44px] text-ink">{c.hhmm}</span>
@@ -327,22 +376,23 @@ function NightReplay({ ex, simId, onNext }: { ex: Exercise; simId: string; onNex
           </div>
           <AnimatePresence mode="wait">
             {!ended ? (
-              <motion.div key="live" exit={{ opacity: 0 }} className="mt-5 border-t border-line pt-5">
-                <div className="display num text-[88px] text-crit-ink max-md:text-[64px]">{soFar.toLocaleString("en-GB")}</div>
-                <p className="mt-2 text-[15px] text-ink-2">patients without a bed so far</p>
-              </motion.div>
+              <motion.dl key="live" exit={{ opacity: 0 }} className="mt-5 grid grid-cols-2 gap-x-8 gap-y-4 border-t border-line pt-5">
+                {live.map((x) => (
+                  <div key={x.label}>
+                    <dd className={cx("display num text-[52px] max-md:text-[40px]", x.bad ? "text-crit-ink" : "text-ink")}>{x.value}</dd>
+                    <dt className="mt-1 text-[13.5px] text-ink-2">{x.label}</dt>
+                  </div>
+                ))}
+              </motion.dl>
             ) : (
               <motion.div key="end" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="mt-5 border-t border-line pt-5">
-                <Headline className="text-[54px] max-md:text-[40px]">
-                  {(m?.unmet_demand ?? soFar).toLocaleString("en-GB")} patients could not get a bed.
-                </Headline>
-                {m && (
-                  <dl className="mt-5 grid grid-cols-3 gap-4">
-                    <div><dt className="text-[12.5px] text-ink-3">Hours hospitals ran over</dt><dd className="display num mt-1 text-[32px] text-warn-ink">{metric("overload_hours", m.overload_hours)}</dd></div>
-                    <div><dt className="text-[12.5px] text-ink-3">Hours short of supplies</dt><dd className="display num mt-1 text-[32px] text-warn-ink">{metric("shortage_hours", m.shortage_hours)}</dd></div>
-                    <div><dt className="text-[12.5px] text-ink-3">Average wait</dt><dd className="display num mt-1 text-[32px] text-ink">{metric("avg_wait_hours", m.avg_wait_hours)}</dd></div>
-                  </dl>
-                )}
+                <Headline className="text-[50px] max-md:text-[38px]">What the night did to the city</Headline>
+                <p className="mt-2 text-[15px] text-ink-2">Six fronts, measured from the run. The Red Team turns these into specific problems next.</p>
+                {side ? (
+                  <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {FRONTS.map((f, i) => <FrontTile key={f.key} f={f} s={side} i={i} />)}
+                  </div>
+                ) : <p className="mt-4 text-[14px] text-ink-3">Loading the measurements…</p>}
               </motion.div>
             )}
           </AnimatePresence>
@@ -360,6 +410,7 @@ function NightReplay({ ex, simId, onNext }: { ex: Exercise; simId: string; onNex
 function RedTeam({ ex, onNext }: { ex: Exercise; onNext: () => void }) {
   const problems = ex.problems || [];
   const critical = problems.filter((p) => p.severity === "critical").length;
+  const groups = [...problems.reduce((g, p) => g.set(p.area, [...(g.get(p.area) || []), p]), new Map<string, Problem[]>())];
   if (!problems.length) {
     return (
       <div className="mx-auto w-full max-w-4xl flex-1 px-6 pt-20 pb-16">
@@ -373,26 +424,33 @@ function RedTeam({ ex, onNext }: { ex: Exercise; onNext: () => void }) {
     <div className="mx-auto w-full max-w-[1200px] flex-1 px-6 pt-14 pb-16 lg:px-10">
       <div className="flex items-center gap-3 text-crit-ink"><Swords className="size-6" aria-hidden /><span className="text-[15px]">Red Team report</span></div>
       <Headline className="mt-4">The Red Team found {problems.length} problems.</Headline>
-      <p className="mt-4 text-[18px] text-ink-2">{critical > 0 ? `${critical} of them critical.` : "None of them critical."} Each one comes with the number it was measured by.</p>
-      <motion.ol className="mt-12 grid grid-cols-1 gap-3 lg:grid-cols-2" initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.09, delayChildren: 0.2 } } }}>
-        {problems.map((p) => {
-          const sev = SEVERITY[p.severity];
-          return (
-            <motion.li key={p.id} variants={{ h: { opacity: 0, x: -16 }, s: { opacity: 1, x: 0, transition: { duration: 0.4, ease: [0.2, 0, 0, 1] } } }}
-              className="relative flex gap-4 overflow-hidden rounded-2xl border border-line bg-surface p-5 pl-6">
-              <span className={cx("absolute inset-y-0 left-0 w-1.5", sev.bar)} aria-hidden />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className={cx("text-[13px] font-medium", sev.ink)}>{sev.label} · {p.area}</span>
-                  <span className="num text-[12px] text-ink-3">{p.id}</span>
-                </div>
-                <div className="mt-1.5 text-[18px] leading-snug font-semibold text-ink">{p.title}</div>
-                <p className="mt-2 text-[14px] leading-relaxed text-ink-2">{p.evidence}</p>
-              </div>
-            </motion.li>
-          );
-        })}
-      </motion.ol>
+      <p className="mt-4 text-[18px] text-ink-2">Across {groups.length} area{groups.length === 1 ? "" : "s"}: {groups.map(([a, l]) => `${a.toLowerCase()} (${l.length})`).join(", ")}. {critical > 0 ? `${critical} critical.` : "None critical."} Each one comes with the number it was measured by.</p>
+      <div className="mt-12 flex flex-col gap-10">
+        {groups.map(([area, list]) => (
+          <section key={area}>
+            <h2 className="flex items-baseline gap-3"><span className="display text-[30px]">{area}</span><span className="num text-[14px] text-ink-3">{list.length} problem{list.length === 1 ? "" : "s"}</span></h2>
+            <motion.ol className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2" initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.07, delayChildren: 0.1 } } }}>
+              {list.map((p) => {
+                const sev = SEVERITY[p.severity];
+                return (
+                  <motion.li key={p.id} variants={{ h: { opacity: 0, x: -16 }, s: { opacity: 1, x: 0, transition: { duration: 0.4, ease: [0.2, 0, 0, 1] } } }}
+                    className="relative flex gap-4 overflow-hidden rounded-2xl border border-line bg-surface p-5 pl-6">
+                    <span className={cx("absolute inset-y-0 left-0 w-1.5", sev.bar)} aria-hidden />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className={cx("text-[13px] font-medium", sev.ink)}>{sev.label}</span>
+                        <span className="num text-[12px] text-ink-3">{p.id}</span>
+                      </div>
+                      <div className="mt-1.5 text-[18px] leading-snug font-semibold text-ink">{p.title}</div>
+                      <p className="mt-2 text-[14px] leading-relaxed text-ink-2">{p.evidence}</p>
+                    </div>
+                  </motion.li>
+                );
+              })}
+            </motion.ol>
+          </section>
+        ))}
+      </div>
       <div className="sticky bottom-6 mt-10 flex justify-end">
         <Button variant="primary" onClick={onNext} icon={<ShieldCheck className="size-4" />}>Bring in the Blue Team</Button>
       </div>
@@ -490,8 +548,14 @@ function Results({ ex }: { ex: Exercise }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const problems = ex.problems || [];
-  const before = ex.attack?.metrics?.unmet_demand ?? 0;
-  const after = ex.defended?.metrics?.unmet_demand ?? 0;
+  const before = sideOf(ex, "attack"), after = sideOf(ex, "defended");
+  const rows = before && after ? FRONTS.map((f) => {
+    const b = f.value(before), a = f.value(after), tol = f.same ?? 0;
+    const dir: Dir = a < b - tol ? "better" : a > b + tol ? "worse" : "same";
+    return { f, b, a, dir };
+  }) : [];
+  const better = rows.filter((r) => r.dir === "better").length, worse = rows.filter((r) => r.dir === "worse").length;
+  const verdict = !rows.length ? "Results" : `Better on ${better} of ${rows.length} fronts${worse ? `, worse on ${worse}` : ""}.`;
   const counts = problems.reduce<Record<string, number>>((m, p) => (p.outcome ? { ...m, [p.outcome]: (m[p.outcome] || 0) + 1 } : m), {});
   const report = async () => {
     setPending(true);
@@ -506,16 +570,31 @@ function Results({ ex }: { ex: Exercise }) {
   return (
     <div className="mx-auto w-full max-w-[1200px] flex-1 px-6 pt-14 pb-16 lg:px-10">
       <p className="text-[15px] text-ink-2">Same night, same random events, {ex.chosen_fixes?.length || 0} Blue Team fix{ex.chosen_fixes?.length === 1 ? "" : "es"}</p>
-      <h1 className="mt-6 flex flex-wrap items-end gap-x-6 gap-y-2" aria-label={`${before} patients without a bed before, ${after} after`}>
-        <span className="display num text-[150px] text-ink-3 line-through decoration-[6px] max-lg:text-[100px] max-md:text-[72px]">{before.toLocaleString("en-GB")}</span>
-        <ArrowRight className="mb-8 size-12 text-ink-3 max-md:mb-4 max-md:size-8" aria-hidden />
-        <span className={cx("display num text-[150px] max-lg:text-[100px] max-md:text-[72px]", after < before ? "text-ok-ink" : after > before ? "text-crit-ink" : "text-ink")}>
-          <CountUp value={after} duration={1400} />
-        </span>
-      </h1>
-      <p className="mt-2 text-[18px] text-ink-2">patients who could not get a bed</p>
+      <Headline className="mt-4">{verdict}</Headline>
+      {before && after && (
+        <div className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {rows.map(({ f, b, a, dir }, i) => (
+            <motion.div key={f.key} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.07, duration: 0.4 }}
+              className="rounded-2xl border border-line bg-surface p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-[14px] text-ink-2"><f.icon className="size-4 text-ink-3" aria-hidden />{f.name}</span>
+                <span className={cx("text-[12.5px] font-medium", DIR[dir].ink)}>{DIR[dir].label}</span>
+              </div>
+              <div className="mt-3 flex items-baseline gap-3">
+                <span className="display num text-[28px] text-ink-3 line-through decoration-2">{f.show(b)}</span>
+                <ArrowRight className="size-5 self-center text-ink-3" aria-hidden />
+                <span className={cx("display num text-[44px]", DIR[dir].ink)}>{f.show(a)}</span>
+              </div>
+              <div className="text-[12.5px] text-ink-2">{f.caption}</div>
+              <div className="mt-2 text-[12px] leading-snug text-ink-3">{f.detail(after)}</div>
+            </motion.div>
+          ))}
+        </div>
+      )}
+      <p className="mt-3 text-[12.5px] text-ink-3">{ex.comparison_note}</p>
 
-      <dl className="mt-14 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <h2 className="display mt-14 text-[30px]">The Red Team&apos;s {problems.length} problems</h2>
+      <dl className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {(["solved", "reduced", "unchanged", "worse"] as const).map((k) => (
           <div key={k} className="rounded-2xl border border-line bg-surface p-5">
             <dt className="text-[13px] text-ink-3">Problems {OUTCOME[k].label.toLowerCase()}</dt>
@@ -524,9 +603,9 @@ function Results({ ex }: { ex: Exercise }) {
         ))}
       </dl>
 
-      <div className="mt-12 grid grid-cols-1 gap-10 lg:grid-cols-2">
+      <div className="mt-8">
         <section>
-          <h2 className="display text-[30px]">Every problem, measured again</h2>
+          <h3 className="text-[15px] font-medium text-ink-2">Every problem, measured again</h3>
           <ul className="mt-5 divide-y divide-line border-y border-line">
             {problems.map((p) => (
               <li key={p.id} className="flex items-center gap-4 py-3 text-[14px]">
@@ -538,24 +617,7 @@ function Results({ ex }: { ex: Exercise }) {
             ))}
           </ul>
         </section>
-        <section>
-          <h2 className="display text-[30px]">Across the whole city</h2>
-          <ul className="mt-5 divide-y divide-line border-y border-line">
-            {COMPARE.map(({ key, label }) => {
-              const c = ex.comparison?.find((r) => r.metric === key);
-              if (!c) return null;
-              return (
-                <li key={key} className="flex items-center gap-4 py-3 text-[14px]">
-                  <span className="min-w-0 flex-1 text-ink-2">{label}</span>
-                  <span className="num text-ink-3">{metric(key, c.attack)}</span>
-                  <ArrowRight className="size-3.5 text-ink-3" aria-hidden />
-                  <span className="num w-20 text-right font-medium text-ink">{metric(key, c.defended)}</span>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="mt-3 text-[12.5px] text-ink-3">{ex.comparison_note}</p>
-        </section>
+
       </div>
 
       {ex.attack_simulation_id && ex.defended_simulation_id && (

@@ -283,6 +283,7 @@ def _series(data: dict[str, Any]) -> dict[str, Any]:
             "occupied": sum(h["occupied"] for h in hs.values()), "beds": sum(h["beds_eff"] for h in hs.values()),
             "overloaded": sum(1 for h in hs.values() if h["overloaded"]), "short": sum(1 for h in hs.values() if h["shortage"]),
             "busy_ambulances": sum(1 for a in s["ambulances"].values() if a["status"] != "available"),
+            "fleet": len(s["ambulances"]),
             "hospital_occ": {k: h["occ_ratio"] for k, h in hs.items()},
             "zone_arrivals": {k: z["arrivals"] for k, z in s["zones"].items()},
         })

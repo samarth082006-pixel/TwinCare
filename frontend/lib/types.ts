@@ -45,7 +45,7 @@ export type NetworkView = {
 
 export type SeriesRow = {
   t: number; status: string; waiting: number; arrivals: number; unmet: number; served: number; occupied: number; beds: number;
-  overloaded: number; short: number; busy_ambulances: number; hospital_occ: Record<string, number>; zone_arrivals: Record<string, number>;
+  overloaded: number; short: number; busy_ambulances: number; fleet?: number; hospital_occ: Record<string, number>; zone_arrivals: Record<string, number>;
 };
 
 export type Metrics = Record<string, number | null | boolean | Record<string, number> | undefined> & {

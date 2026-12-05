@@ -99,7 +99,8 @@ test("red team finds problems, blue team fixes are chosen and tested", async ({ 
   for (let i = 1; i < n; i++) await fixes.nth(i).click();
   await page.getByRole("button", { name: "Test 1 fix" }).click();
 
-  await expect(page.getByText("patients who could not get a bed")).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByRole("heading", { name: /(Better|Worse|No change)|on \d+ of 6 fronts/ })).toBeVisible({ timeout: 180_000 });
+  for (const front of ["Patients", "Hospitals", "Ambulances", "Supplies", "Fairness", "Knock-on failures"]) await expect(page.getByText(front, { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Same night, same random events, 1 Blue Team fix")).toBeVisible();
   await expect(page.getByText(/Problems solved/)).toBeVisible();
 });
