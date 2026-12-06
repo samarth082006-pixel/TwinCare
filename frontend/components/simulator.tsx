@@ -5,10 +5,10 @@
    Clock, so they stay in step with each other and with any other map on the page. */
 
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
-import { memo, useMemo, useRef } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { DEFAULT_FILTERS, type Projection, type Selection } from "@/components/network-graph";
 import { TwinMap } from "@/components/twin-map";
-import { Segmented, StatusBadge } from "@/components/ui";
+import { cx, Segmented, StatusBadge } from "@/components/ui";
 import { clock as fmtClock, FeedEvent, Leg, Playback, VEHICLE_LABEL, Vehicle, VehicleState, vehiclesAt } from "@/lib/playback";
 import type { NetworkView } from "@/lib/types";
 import { Clock, SPEEDS, useBusyAmbulances, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
@@ -242,32 +242,103 @@ const FEED_TONE: Record<string, string> = {
   status_change: "var(--accent-2)", supply_delivery: "var(--ink-3)", patient_unmet: "var(--crit)", intervention: "var(--accent)",
 };
 
+type Level = "critical" | "warning";
+type Ongoing = { key: string; level: Level; text: string; since: number; entity: string | null };
+
+/** How much an event matters. Unlisted types are routine. */
+const IMPORTANCE: Record<string, Level> = {
+  overload_start: "critical", shortage_start: "warning", disruption_start: "warning", capacity_reduction: "critical",
+  route_disruption: "warning", supply_disruption: "warning", staff_absence: "warning",
+};
+const LEVEL_INK: Record<Level, string> = { critical: "var(--crit)", warning: "var(--warn)" };
+
+/** What is still going on at hour t: open overloads, supply shortages, disruptions, and a critical network. */
+function ongoingAt(feed: FeedEvent[], t: number): Ongoing[] {
+  const open = new Map<string, Ongoing>();
+  for (const e of feed) {
+    if (e.t > t + 1e-9) break;
+    const ent = e.entity && !e.entity.includes(",") ? e.entity : null;
+    if (e.type === "overload_start") open.set(`o:${e.entity}`, { key: `o:${e.entity}`, level: "critical", text: e.detail, since: e.t, entity: ent });
+    else if (e.type === "overload_end") open.delete(`o:${e.entity}`);
+    else if (e.type === "shortage_start" || e.type === "shortage_end") {
+      const r = /: (.+?) (?:below|restored)/.exec(e.detail)?.[1] || "";
+      const k = `s:${e.entity}:${r}`;
+      if (e.type === "shortage_start") open.set(k, { key: k, level: "warning", text: e.detail.replace(/; intake reduced$/, ", intake reduced"), since: e.t, entity: ent });
+      else open.delete(k);
+    } else if (e.type === "disruption_start" || e.type === "disruption_end") {
+      const what = e.detail.split(e.type === "disruption_start" ? " (" : " ends on ")[0];
+      const k = `d:${what}:${e.entity}`;
+      if (e.type === "disruption_start") open.set(k, { key: k, level: "warning", text: e.detail, since: e.t, entity: ent });
+      else open.delete(k);
+    } else if (e.type === "status_change") {
+      const to = e.detail.split("-> ")[1] || "";
+      if (to.startsWith("critical")) open.set("n", { key: "n", level: "critical", text: "The network is critical", since: e.t, entity: null });
+      else open.delete("n");
+    }
+  }
+  return [...open.values()].sort((a, b) => (a.level === b.level ? b.since - a.since : a.level === "critical" ? -1 : 1));
+}
+
 export function EventFeed({ clock, feed, onPick }: { clock: Clock; feed: FeedEvent[]; onPick?: (e: FeedEvent) => void }) {
   const t = useClock(clock, (c) => Math.floor(c.time * 4) / 4);
+  const [all, setAll] = useState(false);
   const shown = useMemo(() => {
     const out: FeedEvent[] = [];
     for (let i = feed.length - 1; i >= 0 && out.length < 60; i--) if (feed[i].t <= t + 1e-9) out.push(feed[i]);
     return out;
   }, [feed, t]);
+  const now = useMemo(() => ongoingAt(feed, t), [feed, t]);
   if (!shown.length) return <p className="px-1 text-[13px] text-ink-3">Nothing has happened yet. Press play.</p>;
+  const pinned = all ? now : now.slice(0, 5);
   return (
-    <ol className="flex flex-col" aria-live="polite">
-      {shown.map((e, i) => {
-        const id = e.entity && !e.entity.includes(",") ? e.entity : null;
-        return (
-          <li key={`${e.t}-${i}-${e.type}`}>
-            <button
-              className="grid w-full grid-cols-[52px_8px_1fr] items-baseline gap-2 rounded-md px-1.5 py-1.5 text-left text-[12px] transition-colors hover:bg-surface-2 disabled:cursor-default disabled:hover:bg-transparent"
-              disabled={!id} onClick={() => onPick?.(e)}
-            >
-              <span className="num text-ink-3">{fmtClock(e.t).tplus}</span>
-              <span className="size-2 translate-y-[-1px] rounded-full" style={{ background: FEED_TONE[e.type] || "var(--ink-3)" }} />
-              <span className="text-ink-2">{e.detail}</span>
+    <div className="flex flex-col">
+      {now.length > 0 && (
+        <section aria-label="Needs attention now" className="mb-3 rounded-lg border border-line bg-surface-2/60 p-2">
+          <h3 className="flex items-baseline justify-between px-1.5 pb-1 text-[12.5px] font-semibold text-ink">
+            Needs attention now <span className="num text-[12px] font-normal text-ink-3">{now.length}</span>
+          </h3>
+          <ul className="flex flex-col">
+            {pinned.map((o) => (
+              <li key={o.key}>
+                <button disabled={!o.entity} onClick={() => o.entity && onPick?.({ t: o.since, type: "pinned", entity: o.entity, detail: o.text })}
+                  className="grid w-full grid-cols-[3px_1fr] gap-2.5 rounded-md px-1.5 py-1.5 text-left text-[12.5px] transition-colors hover:bg-surface-2 disabled:cursor-default disabled:hover:bg-transparent">
+                  <span className="rounded-full" style={{ background: LEVEL_INK[o.level] }} aria-hidden />
+                  <span>
+                    <span className="text-ink">{o.text}</span>
+                    <span className="sr-only">{o.level === "critical" ? " (critical)" : " (warning)"}</span>
+                    <span className="num block text-[11.5px] text-ink-3">since {fmtClock(o.since).tplus}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {now.length > 5 && (
+            <button onClick={() => setAll(!all)} className="mt-1 px-1.5 text-[12px] text-accent hover:underline">
+              {all ? "Show fewer" : `Show all ${now.length}`}
             </button>
-          </li>
-        );
-      })}
-    </ol>
+          )}
+        </section>
+      )}
+      <ol className="flex flex-col" aria-live="polite">
+        {shown.map((e, i) => {
+          const id = e.entity && !e.entity.includes(",") ? e.entity : null;
+          const lvl = IMPORTANCE[e.type];
+          return (
+            <li key={`${e.t}-${i}-${e.type}`}>
+              <button
+                className={cx("grid w-full grid-cols-[52px_8px_1fr] items-baseline gap-2 rounded-md px-1.5 py-1.5 text-left text-[12px] transition-colors hover:bg-surface-2 disabled:cursor-default disabled:hover:bg-transparent",
+                  lvl === "critical" && "bg-[color-mix(in_oklab,var(--crit)_10%,transparent)]")}
+                disabled={!id} onClick={() => onPick?.(e)}
+              >
+                <span className="num text-ink-3">{fmtClock(e.t).tplus}</span>
+                <span className={cx("translate-y-[-1px] rounded-full", lvl ? "size-2.5" : "size-2")} style={{ background: lvl ? LEVEL_INK[lvl] : FEED_TONE[e.type] || "var(--ink-3)" }} />
+                <span className={lvl ? "font-medium text-ink" : "text-ink-2"}>{e.detail}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
