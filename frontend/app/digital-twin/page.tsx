@@ -211,7 +211,7 @@ export default function DigitalTwin() {
                     const kind = id.startsWith("H") ? "hospital" : id.startsWith("Z") ? "zone" : id.startsWith("D") ? "depot" : id.startsWith("A") ? "ambulance" : null;
                     if (kind) select({ kind, id });
                   }} />
-                ) : <Summary v={v} chosen={!!chosen} busy={busy} />}
+                ) : <Summary v={v} chosen={!!chosen} busy={busy} onPick={(id) => select({ kind: "hospital", id })} />}
               </div>
               <div className="border-t border-line px-4 py-3"><MapKey /></div>
             </>
@@ -281,7 +281,20 @@ function MapKey() {
   );
 }
 
-function Summary({ v, chosen, busy }: { v: NetworkView; chosen: boolean; busy: number | null }) {
+function Summary({ v, chosen, busy, onPick }: { v: NetworkView; chosen: boolean; busy: number | null; onPick: (id: string) => void }) {
+  // Hospital names, each a link to it on the map, instead of codes like H3.
+  const names = (ids: string[]) => ids.length ? (
+    <span className="flex flex-wrap justify-end gap-x-2 gap-y-0.5 font-sans">
+      {ids.map((id, i) => {
+        const h = v.hospitals.find((x) => x.id === id);
+        return (
+          <button key={id} type="button" onClick={() => onPick(id)} className="text-right text-accent hover:underline">
+            {h?.name || id}{i < ids.length - 1 ? "," : ""}
+          </button>
+        );
+      })}
+    </span>
+  ) : "none";
   return (
     <>
       <p className="mb-4 text-[13px] text-ink-3">{chosen ? `State at hour ${v.hour}.` : "Before any disruption."} Select anything on the map for details.</p>
@@ -289,7 +302,7 @@ function Summary({ v, chosen, busy }: { v: NetworkView; chosen: boolean; busy: n
         ["Usable beds", fmt(v.summary.total_beds, 0)], ["Occupied", fmt(v.summary.occupied_beds, 0)], ["Available", fmt(v.summary.available_beds, 0)],
         ["Ambulances busy", `${busy ?? v.summary.active_ambulances} / ${v.summary.ambulances}`], ["Demand rate", `${fmt(v.summary.demand_rate, 1)} /h`],
         ["Patients waiting", fmt(v.waiting, 0)], ["Closed links", fmt(v.summary.closed_links, 0)],
-        ["Overloaded", v.summary.overloaded_hospitals.join(", ") || "none"], ["Supply shortage", v.summary.short_hospitals.join(", ") || "none"],
+        ["Overloaded", names(v.summary.overloaded_hospitals)], ["Supply shortage", names(v.summary.short_hospitals)],
       ]} />
       <h3 className="mt-5 mb-2 text-[13px] font-medium text-ink-2">Alerts at this hour</h3>
       {v.alerts.length ? (
