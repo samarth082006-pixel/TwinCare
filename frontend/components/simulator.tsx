@@ -176,7 +176,41 @@ export function Transport({ clock, liveOption = false }: { clock: Clock; liveOpt
 
 /* ------------------------------------------------------------------ timeline */
 
-export const Timeline = memo(function Timeline({ clock, pb, legend = true }: { clock: Clock; pb: Playback; legend?: boolean }) {
+type Moment = { t: number; tone: "crit" | "warn" | "ok"; text: string };
+const TONE_INK = { crit: "var(--crit)", warn: "var(--warn)", ok: "var(--ok)" } as const;
+
+/** The big turns of the night, from the event log: emergencies starting and ending, the network
+    turning critical or calm again, and the first time each hospital goes over safe occupancy. */
+function keyMoments(pb: Playback): Moment[] {
+  const out: Moment[] = [];
+  const over = new Set<string>();
+  for (const e of pb.feed) {
+    if (e.type === "disruption_start") out.push({ t: e.t, tone: "warn", text: `${e.detail.split(" (")[0]} begins` });
+    else if (e.type === "disruption_end") out.push({ t: e.t, tone: "ok", text: e.detail.split(" ends on ")[0] + " ends" });
+    else if (e.type === "overload_start" && e.entity && !over.has(e.entity)) {
+      over.add(e.entity);
+      out.push({ t: e.t, tone: "crit", text: e.detail.replace(/ above safe occupancy.*/, " goes over safe occupancy") });
+    } else if (e.type === "status_change") {
+      const to = (e.detail.split("-> ")[1] || "").trim();
+      if (to === "critical") out.push({ t: e.t, tone: "crit", text: "Network turns critical" });
+      else if (to === "normal") out.push({ t: e.t, tone: "ok", text: "Network back to normal" });
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+/** Moments close together share one flag (most serious colour first) so the flags never pile up. */
+function clusterMoments(ms: Moment[], gap: number) {
+  const rank = { crit: 0, warn: 1, ok: 2 };
+  const groups: Moment[][] = [];
+  for (const m of ms) {
+    const g = groups.at(-1);
+    if (g && m.t - g[0].t <= gap) g.push(m); else groups.push([m]);
+  }
+  return groups.map((g) => ({ t: g[0].t, tone: [...g].sort((a, b) => rank[a.tone] - rank[b.tone])[0].tone, items: g }));
+}
+
+export const Timeline = memo(function Timeline({ clock, pb, legend = true }: { clock: Clock; pb: Playback; legend?: boolean | "short" }) {
   const ref = useRef<SVGSVGElement>(null);
   const D = pb.duration;
   const unmet = useMemo(() => pb.frames.map((f) => Object.values(f.zones).reduce((a, z) => a + z.unmet, 0)), [pb]);
@@ -189,9 +223,26 @@ export const Timeline = memo(function Timeline({ clock, pb, legend = true }: { c
     clock.pause();
     clock.seek(Math.round(((clientX - r.left) / r.width) * D * 4) / 4);
   };
+  const flags = useMemo(() => clusterMoments(keyMoments(pb), D / 70), [pb, D]);
   const area = `M0 ${bandY - 4} ` + unmet.map((u, i) => `L${x(i).toFixed(1)} ${(bandY - 4 - (u / maxU) * 28).toFixed(1)}`).join(" ") + ` L${x(unmet.length - 1).toFixed(1)} ${bandY - 4} Z`;
   return (
     <div className="relative">
+      {/* Key moments: a flag above the track; click to jump there. */}
+      <div className="relative h-4" aria-label="Key moments">
+        {flags.map((f) => {
+          const label = f.items.map((m) => m.text).join(" · ");
+          return (
+            <button key={f.t} type="button" title={`${fmtClock(f.t).tplus}: ${label}`} aria-label={`Jump to ${fmtClock(f.t).tplus}: ${label}`}
+              onClick={() => { clock.pause(); clock.seek(f.t); }}
+              className="group absolute top-0 -translate-x-1/2 p-0.5 focus-visible:outline-2 focus-visible:outline-accent" style={{ left: `${(f.t / D) * 100}%` }}>
+              <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden className="transition-transform group-hover:scale-125">
+                <path d="M1 1h8L6.5 5.5 9 10H1z" fill={TONE_INK[f.tone]} stroke="var(--map-bg)" strokeWidth="1" strokeLinejoin="round" />
+              </svg>
+              {f.items.length > 1 && <span className="num absolute -top-1 -right-1.5 text-[9px] leading-none font-semibold text-ink-2">{f.items.length}</span>}
+            </button>
+          );
+        })}
+      </div>
       <svg
         ref={ref} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-16 w-full cursor-pointer touch-none select-none"
         role="slider" aria-label="Simulated time" aria-valuemin={0} aria-valuemax={D} aria-valuenow={Math.floor(clock.time)} tabIndex={0}
@@ -219,7 +270,19 @@ export const Timeline = memo(function Timeline({ clock, pb, legend = true }: { c
       <div className="mt-1 flex justify-between text-[11px] text-ink-3">
         {Array.from({ length: Math.floor(D / 12) + 1 }, (_, i) => i * 12).map((t) => <span key={t} className="num">{t}h</span>)}
       </div>
-      {legend && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-3">
+      {legend === "short" && (
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
+          <span className="inline-flex items-center gap-1"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in oklab, var(--crit) 35%, transparent)" }} />Patients not admitted each hour</span>
+          <span className="inline-flex items-center gap-1"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in oklab, var(--warn) 18%, transparent)" }} />Emergency in effect</span>
+          <span className="inline-flex items-center gap-1">Strip:
+            {([["normal", "calm"], ["under_pressure", "pressure"], ["critical", "crisis"], ["recovering", "recovering"]] as const).map(([k, w]) => (
+              <span key={k} className="inline-flex items-center gap-1"><span className="h-2 w-2.5 rounded-sm" style={{ background: STATUS_BAND[k] }} />{w}</span>
+            ))}
+          </span>
+          <span className="inline-flex items-center gap-1"><svg width="8" height="10" viewBox="0 0 10 12" aria-hidden><path d="M1 1h8L6.5 5.5 9 10H1z" fill="var(--ink-3)" /></svg>Key moment, click to jump</span>
+        </p>
+      )}
+      {legend === true && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-3">
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in oklab, var(--crit) 35%, transparent)" }} />Patients not admitted per hour (peak {maxU})</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in oklab, var(--warn) 18%, transparent)" }} />Disruption window</span>
         {(["normal", "under_pressure", "critical", "recovering"] as const).map((s) => (

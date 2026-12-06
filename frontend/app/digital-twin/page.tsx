@@ -226,7 +226,7 @@ export default function DigitalTwin() {
             <Transport clock={clock} liveOption />
             <span className="hidden text-[12px] text-ink-3 xl:inline">Space to play · ← → one hour · drag to pan, right-drag to tilt</span>
           </div>
-          <Timeline clock={clock} pb={pb} legend={false} />
+          <Timeline clock={clock} pb={pb} legend="short" />
         </div>
       )}
       {!chosen && v && (
