@@ -202,6 +202,32 @@ function ChanceRow({ tkey, data, onSaved }: { tkey: string; data?: Chances; onSa
   );
 }
 
+/** Which drill template a scenario came from: by name ("Heatwave drill"), else by a single-kind category.
+    Combined emergencies (Red Team designs, custom compounds) have no template, so no chance. */
+function templateKeyFor(sc: Scenario | undefined, name: string, templates: Template[]) {
+  const n = name.replace(/ drill$/, "").trim().toLowerCase();
+  const byName = templates.find((t) => t.name.toLowerCase() === n);
+  if (byName) return byName.key;
+  if (!sc || sc.category === "compound") return null;
+  const same = templates.filter((t) => t.category === sc.category);
+  return same.length === 1 ? same[0].key : null;
+}
+
+/** On Results: how likely the night that was just tested is. */
+function ResultChance({ ex }: { ex: Exercise }) {
+  const meta = useApi<{ templates: Template[] }>("/api/scenarios/templates");
+  const chances = useApi<Chances>("/api/scenario-chances");
+  if (!meta.data) return null;
+  const key = templateKeyFor(ex.scenario, ex.scenario_name, meta.data.templates);
+  return (
+    <section aria-label="How likely is this emergency" className="mt-8 max-w-[560px] overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="px-6 pt-4 text-[15px] font-medium text-ink">How likely is this emergency?</div>
+      {key ? <ChanceRow tkey={key} data={chances.data} onSaved={chances.reload} />
+        : <div className="px-6 pt-1 pb-4 text-[13px] text-ink-3">This is a combined emergency built for the drill, so there is no forecast or estimate for it.</div>}
+    </section>
+  );
+}
+
 function Choose() {
   const router = useRouter();
   const { toast } = useToast();
@@ -650,6 +676,7 @@ function Results({ ex }: { ex: Exercise }) {
     <div className="mx-auto w-full max-w-[1200px] flex-1 px-6 pt-14 pb-16 lg:px-10">
       <p className="text-[15px] text-ink-2">Same night, same random events, {ex.chosen_fixes?.length || 0} Blue Team fix{ex.chosen_fixes?.length === 1 ? "" : "es"}</p>
       <Headline className="mt-4">{verdict}</Headline>
+      <ResultChance ex={ex} />
       {before && after && (
         <div className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {rows.map(({ f, b, a, dir }, i) => (
