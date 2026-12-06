@@ -2,51 +2,32 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity, Bell, BookOpen, Bot, Building2, CalendarClock, ChevronDown, ClipboardCheck, Database, FileText, FlaskConical, History, Info,
-  LayoutDashboard, MapPin, Menu, Network, PlayCircle, Radar, ScrollText, Settings, SlidersHorizontal, X,
+  Activity, Bell, BookOpen, ChevronDown, FileText, FlaskConical, Info, LayoutDashboard, Menu, MoreHorizontal, Network,
+  Settings, SlidersHorizontal, Swords, X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { onBackendWaking } from "@/lib/api";
 import { useTwin } from "@/lib/twin-context";
-import { useViewMode } from "@/lib/view-mode";
 import { cx, StatusBadge } from "./ui";
 
-type Item = { href: string; label: string; icon: typeof Activity; hint: string; exact?: boolean };
-/** Pages grouped by what a healthcare manager is trying to do. */
-export const GROUPS: { label: string; items: Item[] }[] = [
-  { label: "Overview", items: [
-    { href: "/dashboard", label: "Command Centre", icon: LayoutDashboard, hint: "What is happening, what could happen and what to do" },
-    { href: "/network", label: "Healthcare Network", icon: Building2, hint: "Hospitals, districts and depots, and how they depend on each other" },
-  ] },
-  { label: "Monitor", items: [
-    { href: "/monitor", label: "Emergency Monitoring", icon: Radar, hint: "Weather, disasters and disruptions that could affect care", exact: true },
-    { href: "/monitor/forecast", label: "Risk Forecasts", icon: CalendarClock, hint: "What could happen in the next 6 to 72 hours" },
-    { href: "/monitor/exposure", label: "Facilities in the Affected Area", icon: MapPin, hint: "Distances, nearest facilities and road access" },
-  ] },
-  { label: "Prepare", items: [
-    { href: "/prepare", label: "Preparedness Planner", icon: ClipboardCheck, hint: "Turn a detected threat into a plan, step by step" },
-    { href: "/scenarios", label: "Emergency Scenarios", icon: SlidersHorizontal, hint: "Build and edit what-if emergencies" },
-    { href: "/optimisation", label: "Best Resource Distribution", icon: Activity, hint: "Compare ways of sharing beds, staff and supplies" },
-  ] },
-  { label: "Respond", items: [
-    { href: "/mission", label: "Run Emergency Simulation", icon: PlayCircle, hint: "Play an emergency, see what goes wrong and test fixes" },
-    { href: "/digital-twin", label: "Live Situation", icon: Network, hint: "The live map of hospitals, ambulances and districts" },
-    { href: "/ai", label: "AI Coordination", icon: Bot, hint: "What each AI agent found and proposed" },
-  ] },
-  { label: "Analyse", items: [
-    { href: "/experiments", label: "Compare Response Plans", icon: FlaskConical, hint: "Repeat an emergency many times to compare plans" },
-    { href: "/history", label: "Experiment History", icon: History, hint: "Every simulation, mission and experiment so far" },
-    { href: "/reports", label: "Intelligence Reports", icon: FileText, hint: "Printable records of runs, experiments and missions" },
-  ] },
-  { label: "System", items: [
-    { href: "/system/data-sources", label: "Data Sources", icon: Database, hint: "Where live information comes from and how fresh it is" },
-    { href: "/system/ai-activity", label: "AI Activity", icon: ScrollText, hint: "Full log of every agent decision" },
-    { href: "/settings", label: "Settings", icon: Settings, hint: "Server, AI provider and data settings" },
-    { href: "/docs", label: "Documentation", icon: BookOpen, hint: "How TWINCARE works and its formulas" },
-    { href: "/about", label: "About TWINCARE", icon: Info, hint: "What this prototype is and is not" },
-  ] },
+const PRIMARY = [
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/mission", label: "Mission", icon: Swords },
+  { href: "/digital-twin", label: "Digital Twin", icon: Network },
+  { href: "/scenarios", label: "Scenario Laboratory", icon: SlidersHorizontal },
+];
+/** Supporting evidence: repeated trials, allocation comparisons and the written record. */
+const EVIDENCE = [
+  { href: "/experiments", label: "Experiment Studio", icon: FlaskConical, hint: "Repeat an emergency many times and test the difference" },
+  { href: "/optimisation", label: "Optimisation", icon: Activity, hint: "Compare the three allocation methods at one moment" },
+  { href: "/reports", label: "Resilience Reports", icon: FileText, hint: "Printable records of runs, experiments and missions" },
+];
+const SECONDARY = [
+  { href: "/docs", label: "Documentation", icon: BookOpen },
+  { href: "/settings", label: "System Settings", icon: Settings },
+  { href: "/about", label: "About TWINCARE", icon: Info },
 ];
 
 /** The mark: a hospital marker inside its occupancy ring, as drawn on the map. */
@@ -63,7 +44,7 @@ export function Mark({ size = 22 }: { size?: number }) {
 
 function useIsActive() {
   const pathname = usePathname();
-  return (href: string, exact = false) => pathname === href || (!exact && pathname.startsWith(href + "/"));
+  return (href: string) => pathname === href || pathname.startsWith(href + "/");
 }
 
 /** Mobile and narrow screens: every page in one sheet. */
@@ -79,20 +60,17 @@ function NavSheet({ onClose }: { onClose: () => void }) {
           <span className="flex items-center gap-2"><Mark /><span className="display text-[20px]">TWINCARE</span></span>
           <button onClick={onClose} aria-label="Close" className="flex size-8 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2"><X className="size-4" /></button>
         </div>
-        <div className="px-2 pb-2"><ViewSwitch /></div>
-        <div className="max-h-[70vh] overflow-y-auto">
-          {GROUPS.map((g, i) => (
-            <div key={g.label} className={i ? "mt-2 border-t border-line pt-2" : ""}>
-              <div className="px-3 pb-1 text-[12px] text-ink-3">{g.label}</div>
-              {g.items.map(({ href, label, icon: Icon, exact }) => (
-                <Link key={href} href={href} aria-current={isActive(href, exact) ? "page" : undefined}
-                  className={cx("flex h-10 items-center gap-3 rounded-xl px-3 text-[14.5px]", isActive(href, exact) ? "bg-surface-2 text-ink" : "text-ink-2 hover:bg-surface-2")}>
-                  <Icon className={cx("size-4", isActive(href, exact) ? "text-accent" : "text-ink-3")} aria-hidden />{label}
-                </Link>
-              ))}
-            </div>
-          ))}
-        </div>
+        {[{ label: null, items: PRIMARY }, { label: "Evidence", items: EVIDENCE }, { label: "More", items: SECONDARY }].map((g) => (
+          <div key={g.label || "main"} className={g.label ? "mt-3 border-t border-line pt-3" : ""}>
+            {g.label && <div className="px-3 pb-1 text-[12px] text-ink-3">{g.label}</div>}
+            {g.items.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined}
+                className={cx("flex h-11 items-center gap-3 rounded-xl px-3 text-[15px]", isActive(href) ? "bg-surface-2 text-ink" : "text-ink-2 hover:bg-surface-2")}>
+                <Icon className={cx("size-4", isActive(href) ? "text-accent" : "text-ink-3")} aria-hidden />{label}
+              </Link>
+            ))}
+          </div>
+        ))}
       </motion.nav>
     </motion.div>
   );
@@ -112,27 +90,26 @@ function usePopover() {
   return { open, setOpen, ref };
 }
 
-function GroupMenu({ group }: { group: (typeof GROUPS)[number] }) {
+function EvidenceMenu() {
   const { open, setOpen, ref } = usePopover();
   const isActive = useIsActive();
-  const on = group.items.some((e) => isActive(e.href, e.exact));
-  const right = group.label === "System";
+  const on = EVIDENCE.some((e) => isActive(e.href));
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu"
         className={cx("relative flex h-8 items-center gap-1 rounded-full px-3.5 text-[13.5px] whitespace-nowrap transition-colors", on || open ? "text-ink" : "text-ink-3 hover:text-ink")}>
         {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-full bg-surface-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
-        <span className="relative">{group.label}</span>
+        <span className="relative">Evidence</span>
         <ChevronDown className={cx("relative size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       <AnimatePresence>
         {open && (
           <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}
-            className={cx("absolute top-full z-40 mt-3 w-80 rounded-2xl border border-line bg-surface p-1.5 shadow-[var(--shadow-float)]", right ? "right-0" : "left-1/2 -translate-x-1/2")}>
-            {group.items.map(({ href, label, icon: Icon, hint, exact }) => (
-              <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={isActive(href, exact) ? "page" : undefined}
-                className={cx("flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-surface-2", isActive(href, exact) && "bg-surface-2")}>
-                <Icon className={cx("mt-0.5 size-4 shrink-0", isActive(href, exact) ? "text-accent" : "text-ink-3")} aria-hidden />
+            className="absolute top-full left-1/2 z-40 mt-3 w-80 -translate-x-1/2 rounded-2xl border border-line bg-surface p-1.5 shadow-[var(--shadow-float)]">
+            {EVIDENCE.map(({ href, label, icon: Icon, hint }) => (
+              <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={isActive(href) ? "page" : undefined}
+                className={cx("flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-surface-2", isActive(href) && "bg-surface-2")}>
+                <Icon className={cx("mt-0.5 size-4 shrink-0", isActive(href) ? "text-accent" : "text-ink-3")} aria-hidden />
                 <span>
                   <span className="block text-[14px] text-ink">{label}</span>
                   <span className="mt-0.5 block text-[12.5px] leading-snug text-ink-3">{hint}</span>
@@ -146,18 +123,36 @@ function GroupMenu({ group }: { group: (typeof GROUPS)[number] }) {
   );
 }
 
-/** Simple / Advanced switch. Changes only what is shown. */
-export function ViewSwitch() {
-  const { mode, setMode } = useViewMode();
+function MoreMenu() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const isActive = useIsActive();
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
   return (
-    <div role="radiogroup" aria-label="Interface detail" className="flex h-8 items-center rounded-full border border-line bg-surface-2 p-0.5 text-[12.5px]">
-      {(["simple", "advanced"] as const).map((m) => (
-        <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
-          title={m === "simple" ? "Plain-language view for managers" : "Adds technical detail: formulas, sources, agent reasoning"}
-          className={cx("h-full rounded-full px-3 transition-colors", mode === m ? "bg-surface-3 text-ink" : "text-ink-3 hover:text-ink")}>
-          {m === "simple" ? "Simple" : "Advanced"}
-        </button>
-      ))}
+    <div className="relative" ref={ref}>
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="More pages" className="flex size-9 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink">
+        <MoreHorizontal className="size-4" aria-hidden />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}
+            className="absolute right-0 z-40 mt-2 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-[var(--shadow-float)]">
+            {SECONDARY.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={isActive(href) ? "page" : undefined}
+                className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] text-ink-2 hover:bg-surface-2 hover:text-ink">
+                <Icon className="size-4 text-ink-3" aria-hidden />{label}
+              </Link>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -217,6 +212,7 @@ function Notifications() {
 
 function TopBar({ onMenu }: { onMenu: () => void }) {
   const { overview, health, healthError } = useTwin();
+  const isActive = useIsActive();
   const running = overview?.running_simulations || [];
   const [waking, setWaking] = useState(false);
   useEffect(() => onBackendWaking(setWaking), []);
@@ -231,7 +227,19 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
 
       <nav aria-label="Primary" className="absolute left-1/2 hidden -translate-x-1/2 xl:block">
         <ul className="flex items-center gap-0.5 rounded-full border border-line bg-[rgb(19_30_49/0.7)] p-1">
-          {GROUPS.map((g) => <li key={g.label}><GroupMenu group={g} /></li>)}
+          {PRIMARY.map(({ href, label }) => {
+            const on = isActive(href);
+            return (
+              <li key={href}>
+                <Link href={href} aria-current={on ? "page" : undefined}
+                  className={cx("relative flex h-8 items-center rounded-full px-3.5 text-[13.5px] whitespace-nowrap transition-colors", on ? "text-ink" : "text-ink-3 hover:text-ink")}>
+                  {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-full bg-surface-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+                  <span className="relative">{label}</span>
+                </Link>
+              </li>
+            );
+          })}
+          <li><EvidenceMenu /></li>
         </ul>
       </nav>
 
@@ -240,8 +248,8 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           <span className={cx("size-2 rounded-full", backend === "ok" ? (running.length ? "animate-pulse bg-accent" : "bg-ok") : backend === "offline" ? "bg-crit" : cx("bg-warn", backend === "waking" && "animate-pulse"))} aria-hidden />
           {backend === "ok" ? (running.length ? `${running.length} running` : "Live") : backend === "waking" ? "Starting the server, this can take a minute" : backend === "offline" ? "Server unreachable" : backend === "connecting" ? "Connecting" : "Server degraded"}
         </span>
-        <span className="hidden xl:block"><ViewSwitch /></span>
         <Notifications />
+        <span className="hidden xl:block"><MoreMenu /></span>
       </div>
     </header>
   );
@@ -266,7 +274,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       {!bleed && <footer className="no-print mx-auto w-full max-w-[1480px] px-4 py-5 text-[12px] text-ink-3 lg:px-8">
-        Research prototype. Hospitals, patients and stock are synthetic; weather, hazard and road data come from the public sources listed under Data Sources. Not a clinical or operational decision system.
+        Research prototype. All entities and data are synthetic. Not a clinical or operational decision system.
       </footer>}
     </div>
   );

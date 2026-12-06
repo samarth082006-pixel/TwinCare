@@ -23,9 +23,6 @@ COLLECTIONS = (
     "arena_runs",
     "reports",
     "twin_state",
-    "intelligence",
-    "threats",
-    "threat_proposals",
 )
 
 

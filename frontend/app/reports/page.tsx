@@ -12,13 +12,13 @@ export default function Reports() {
   return (
     <>
       <PageHeader
-        title="Intelligence Reports"
+        title="Resilience Reports"
         description="Reports built only from recorded experiments and Red / Blue exercises. Every number comes from a simulation run."
         actions={<><Button href="/experiments">From an experiment</Button><Button href="/scenarios">From a Red / Blue exercise</Button></>}
       />
       <Card bodyClass="p-0">
         {list.error ? <div className="p-4"><ErrorState message={list.error} onRetry={list.reload} /></div> : !list.data ? <div className="px-4"><Loading /></div> : list.data.length === 0 ? (
-          <div className="p-4"><Empty title="No reports yet">Generate one from a completed experiment in Compare Response Plans, or from a finished Red / Blue exercise in the Emergency Scenarios.</Empty></div>
+          <div className="p-4"><Empty title="No reports yet">Generate one from a completed experiment in Experiment Studio, or from a finished Red / Blue exercise in the Scenario Laboratory.</Empty></div>
         ) : (
           <Table head={["Report", "Source", "Generated", ""]}>
             {list.data.map((r) => (

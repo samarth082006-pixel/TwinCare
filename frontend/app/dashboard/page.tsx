@@ -2,7 +2,7 @@
 
 import { AlertOctagon, AlertTriangle, ArrowUpRight, CheckCircle2, CircleDashed, FileText, FlaskConical, Network, Play, Plus } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/charts";
 import { DEFAULT_FILTERS, OccupancyRing, STATUS_INK, shortName } from "@/components/network-graph";
@@ -13,9 +13,6 @@ import { useApi } from "@/lib/hooks";
 import { useTwin } from "@/lib/twin-context";
 import { api } from "@/lib/api";
 import type { Experiment, NetworkView, Simulation } from "@/lib/types";
-import { NatureTag, SeverityTag, ThreatIcon } from "@/components/intel";
-import { clock as ist, CommandSummary, RISK, Threat, threatFeatures, when as whenIn } from "@/lib/intel";
-import { Advanced, useViewMode } from "@/lib/view-mode";
 
 const STATUS: Record<string, { label: string; text: string; ink: string; Icon: typeof CheckCircle2 }> = {
   normal: { label: "Normal", ink: "text-ok-ink", Icon: CheckCircle2, text: "No facility critical, no shortages and no unmet demand in the last 6 simulated hours." },
@@ -41,13 +38,9 @@ export default function Dashboard() {
   const sims = useApi<Simulation[]>("/api/simulations?limit=8", 8000);
   const exps = useApi<Experiment[]>("/api/experiments?limit=6", 8000);
   const map = useApi<NetworkView>(ov ? (simId ? `/api/network?simulation_id=${simId}&hour=${ov.view.hour}` : "/api/network?view=initial") : null);
-  const cc = useApi<CommandSummary>("/api/intelligence/summary", 60_000);
-  const threats = useApi<{ threats: Threat[] }>("/api/intelligence/threats", 60_000);
-  const { mode } = useViewMode();
-  const hazards = useMemo(() => (map.data && threats.data ? threatFeatures(threats.data.threats.filter((t) => t.exposure.in_region && t.risk.level !== "none"), map.data) : null), [map.data, threats.data]);
 
-  if (overviewError && !ov) return <><PageHeader title="Command Centre" /><ErrorState message={overviewError} onRetry={reloadOverview} /></>;
-  if (!ov) return <><PageHeader title="Command Centre" /><Loading label="Loading network state" /></>;
+  if (overviewError && !ov) return <><PageHeader title="Overview" /><ErrorState message={overviewError} onRetry={reloadOverview} /></>;
+  if (!ov) return <><PageHeader title="Overview" /><Loading label="Loading network state" /></>;
 
   const s = ov.summary;
   const rows = ov.series?.rows || [];
@@ -60,23 +53,22 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader
-        title="Command Centre"
-        description="What is happening now, what could happen next, and what to do about it, across the Bengaluru healthcare network."
+        title="Overview"
+        description={active
+          ? <>The twin is showing <span className="text-ink">{active.scenario_name}</span> under {STRATEGY_LABEL[active.strategy]?.toLowerCase()}, at hour {ov.view.hour}.</>
+          : "The synthetic Bengaluru network before any disruption. Launch a scenario to put it under load."}
         actions={
           <>
-            <Button href="/prepare" icon={<Plus className="size-4" />}>Plan for a threat</Button>
-            <Button href="/mission" variant="primary" icon={<Play className="size-4" />}>Run an emergency simulation</Button>
+            <Button href="/scenarios?new=1" icon={<Plus className="size-4" />}>Create scenario</Button>
+            <Button href="/mission" variant="primary" icon={<Play className="size-4" />}>Start a mission</Button>
           </>
         }
       />
 
-      <CommandBoard cc={cc.data} error={cc.error} reload={cc.reload} />
-
-      <h2 className="display mt-10 mb-3 text-[28px]">The network and its resources</h2>
       {/* Hero: the city at night, with the network's state written over it */}
       <section aria-label="Bengaluru network" className="relative mb-4 overflow-hidden rounded-2xl border border-line bg-[var(--map-bg)]">
         <div className="relative h-[620px] max-md:h-[460px]">
-          {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact hazards={hazards} className="absolute! inset-0 h-full w-full" />
+          {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact className="absolute! inset-0 h-full w-full" />
             : map.error ? <div className="p-4"><ErrorState message={map.error} onRetry={map.reload} /></div> : null}
         </div>
 
@@ -100,7 +92,7 @@ export default function Dashboard() {
             </p>
           </div>
           <Link href="/digital-twin" className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.84)] px-3 py-2 text-[13px] whitespace-nowrap text-ink-2 backdrop-blur-md transition-colors hover:text-ink max-md:hidden">
-            Open Live Situation <ArrowUpRight className="size-3.5" aria-hidden />
+            Open Digital Twin <ArrowUpRight className="size-3.5" aria-hidden />
           </Link>
         </div>
 
@@ -115,12 +107,12 @@ export default function Dashboard() {
       </section>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        {mode === "advanced" && <Card className="xl:col-span-2" title="Emergency demand" subtitle={active ? active.scenario_name : "Baseline synthetic demand. Run a scenario to see a timeline."}
+        <Card className="xl:col-span-2" title="Emergency demand" subtitle={active ? active.scenario_name : "Baseline synthetic demand. Run a scenario to see a timeline."}
           actions={<Segmented label="Demand view" value={demandView} onChange={setDemandView} options={[{ value: "timeline", label: "Timeline" }, { value: "zones", label: "By zone" }]} />}>
           {demandView === "timeline" ? (
             <ChartFrame title="Arrivals and unmet demand per simulated hour" unit="demand units" height={260}
               legend={[{ label: "Arrivals", color: "var(--s1)" }, { label: "Unmet", color: "var(--s2)" }]}
-              empty={rows.length ? undefined : "No simulation yet. Launch one from the Emergency Scenarios."}>
+              empty={rows.length ? undefined : "No simulation yet. Launch one from the Scenario Laboratory."}>
               <ResponsiveContainer>
                 <AreaChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
                   <defs>
@@ -149,9 +141,9 @@ export default function Dashboard() {
               </ResponsiveContainer>
             </ChartFrame>
           )}
-        </Card>}
+        </Card>
 
-        <Card title="Alerts from the latest run" subtitle={`${ov.alerts.length} from the ${active ? "simulation shown on the map" : "initial state"}`}>
+        <Card title="Alerts" subtitle={`${ov.alerts.length} from the ${active ? "active simulation state" : "initial state"}`}>
           {ov.alerts.length === 0 ? (
             <p className="text-[13px] leading-relaxed text-ink-3">No alerts. Thresholds: occupancy at or above 90%, stock below 25% of par, unmet demand, at least 80% of ambulances busy, closed links.</p>
           ) : (
@@ -197,10 +189,10 @@ export default function Dashboard() {
           </ul>
         </Card>
 
-        <Card title="Latest emergency simulation" subtitle="Red Team finds the problems, Blue Team proposes fixes"
+        <Card title="Red / Blue exercise" subtitle="Red Team finds the problems, Blue Team proposes fixes"
           actions={<Link href={ov.latest_exercise ? `/mission?exercise=${ov.latest_exercise.id}` : "/mission"} className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Open <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
           {!ov.latest_exercise ? (
-            <p className="text-[13px] text-ink-3">No exercises yet. In the <Link href="/scenarios" className="text-accent hover:underline">Emergency Scenarios</Link>, start one on any scenario or let the Red Team design an emergency.</p>
+            <p className="text-[13px] text-ink-3">No exercises yet. In the <Link href="/scenarios" className="text-accent hover:underline">Scenario Laboratory</Link>, start one on any scenario or let the Red Team design an emergency.</p>
           ) : (() => {
             const x = ov.latest_exercise;
             return (
@@ -247,10 +239,10 @@ export default function Dashboard() {
             </ul>
           )}
         </Card>
-        <Advanced><Card title="Recent experiments" subtitle="Strategies compared over repeated runs"
-          actions={<Link href="/experiments" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Compare Response Plans <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
+        <Card title="Recent experiments" subtitle="Strategies compared over repeated runs"
+          actions={<Link href="/experiments" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Experiment Studio <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
           {!exps.data ? <div className="h-40 animate-pulse rounded-lg bg-surface-2" /> : exps.data.length === 0 ? (
-            <p className="text-[13px] text-ink-3">No experiments yet. Compare strategies over repeated runs in <Link href="/experiments" className="text-accent hover:underline">Compare Response Plans</Link>.</p>
+            <p className="text-[13px] text-ink-3">No experiments yet. Compare strategies over repeated runs in <Link href="/experiments" className="text-accent hover:underline">Experiment Studio</Link>.</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line">
               {exps.data.slice(0, 6).map((e) => (
@@ -267,13 +259,13 @@ export default function Dashboard() {
               ))}
             </ul>
           )}
-        </Card></Advanced>
+        </Card>
       </div>
 
       <nav aria-label="Quick actions" className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { href: "/scenarios?new=1", icon: Plus, label: "Create scenario", hint: "Configure a disruption" },
-          { href: "/digital-twin", icon: Network, label: "Open Live Situation", hint: "Inspect any entity, replay any hour" },
+          { href: "/digital-twin", icon: Network, label: "Open Digital Twin", hint: "Inspect any entity, replay any hour" },
           { href: "/experiments", icon: FlaskConical, label: "Compare strategies", hint: `${ov.counts.experiments || 0} experiments so far` },
           { href: ov.latest_report ? `/reports/${ov.latest_report.id}` : "/reports", icon: FileText, label: "Latest report", hint: ov.latest_report ? ov.latest_report.title : "No report yet" },
         ].map((q) => (
@@ -285,118 +277,5 @@ export default function Dashboard() {
         ))}
       </nav>
     </>
-  );
-}
-
-
-/** The seven questions a manager asks first, answered from live intelligence. */
-function CommandBoard({ cc, error, reload }: { cc?: CommandSummary; error: string | null; reload: () => void }) {
-  if (error && !cc) return <ErrorState message={`Live intelligence is unavailable: ${error}. Simulations and scenarios still work.`} onRetry={reload} />;
-  if (!cc) return <div className="h-64 animate-pulse rounded-2xl bg-surface" />;
-  const top = cc.highest;
-  const r = cc.resources;
-  const box = "rounded-2xl border border-line bg-surface p-5";
-  const h = "text-[13px] text-ink-3";
-  return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <section className={cx(box, "lg:row-span-2 flex flex-col")} aria-label="What is happening now">
-        <h2 className={h}>What is happening now</h2>
-        {top ? (
-          <>
-            <div className={cx("display mt-2 text-[44px] leading-none", RISK[top.risk.level].ink)}>{cc.threats_now + cc.threats_next} threat{cc.threats_now + cc.threats_next === 1 ? "" : "s"}</div>
-            <p className="mt-2 text-[14px] text-ink-2">{cc.threats_now} happening now, {cc.threats_next} expected in the next 72 hours.</p>
-            <div className="mt-5 rounded-xl border border-line bg-surface-2 p-4">
-              <div className="flex flex-wrap items-center gap-2"><ThreatIcon subtype={top.subtype} className="size-4 text-ink-2" /><SeverityTag severity={top.severity} /><NatureTag nature={top.nature} /></div>
-              <div className="mt-2 text-[16px] leading-snug font-semibold text-ink">{top.title}</div>
-              <p className="mt-1 text-[13px] text-ink-2">{top.status === "active" ? "Happening now" : `Starts ${whenIn(top.starts_at)}`} · {top.impact["24"]?.headline}</p>
-              <Link href={`/prepare?threat=${encodeURIComponent(top.id)}`} className="mt-3 inline-flex h-9 items-center gap-2 rounded-xl bg-accent px-4 text-[13.5px] font-semibold text-[var(--accent-ink)]">Plan for this <ArrowUpRight className="size-4" aria-hidden /></Link>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="display mt-2 flex items-center gap-3 text-[40px] leading-none text-ok-ink"><CheckCircle2 className="size-8" aria-hidden />All clear</div>
-            <p className="mt-3 text-[14px] text-ink-2">No live threat is expected to affect the network in the next 72 hours.</p>
-          </>
-        )}
-        <div className="mt-auto pt-5">
-          <h3 className={h}>Resources available</h3>
-          <dl className="mt-2 grid grid-cols-2 gap-3 text-[13px]">
-            <div><dt className="text-ink-3">Beds free</dt><dd className="num text-[20px] text-ink">{r.available_beds.toLocaleString("en-GB")}<span className="text-[13px] text-ink-3"> / {r.total_beds}</span></dd></div>
-            <div><dt className="text-ink-3">Ambulances free</dt><dd className="num text-[20px] text-ink">{r.available_ambulances}<span className="text-[13px] text-ink-3"> / {r.ambulances}</span></dd></div>
-            <div><dt className="text-ink-3">Hospital supplies</dt><dd className="num text-[20px] text-ink">{Math.round(r.hospital_inventory.consumables).toLocaleString("en-GB")}</dd></div>
-            <div><dt className="text-ink-3">Shortest stock cover</dt><dd className="num text-[20px] text-ink">{Math.min(...r.stock_cover.map((x) => x.resources.consumables?.hours_to_shortage ?? 999))} h</dd></div>
-          </dl>
-          <p className="mt-2 text-[12px] text-ink-3">Resources reflect the latest simulation on the map; stock cover assumes normal demand and no deliveries.</p>
-        </div>
-      </section>
-
-      <section className={box} aria-label="What could happen next">
-        <h2 className={h}>What could happen next</h2>
-        {cc.top_threats.length === 0 ? <p className="mt-3 text-[14px] text-ink-2">Nothing expected. <Link href="/monitor" className="text-accent hover:underline">Emergency Monitoring</Link> shows everything being watched.</p> : (
-          <ul className="mt-2 divide-y divide-line">
-            {cc.top_threats.slice(0, 4).map((t) => (
-              <li key={t.id} className="flex items-center gap-3 py-2.5 text-[14px]">
-                <span className={cx("size-2 shrink-0 rounded-full", { low: "bg-ink-3", moderate: "bg-warn", high: "bg-serious", severe: "bg-crit" }[t.severity])} aria-hidden />
-                <Link href={`/monitor`} className="min-w-0 flex-1 truncate text-ink hover:text-accent" title={t.title}>{t.title}</Link>
-                <span className="shrink-0 text-[12.5px] text-ink-3">{t.status === "active" ? "now" : whenIn(t.starts_at)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className={box} aria-label="Decisions needing approval">
-        <h2 className={h}>Needs your approval</h2>
-        {cc.pending_proposals.length === 0 ? <p className="mt-3 text-[14px] text-ink-2">Nothing waiting. Plans you prepare appear here until you approve or reject them.</p> : (
-          <ul className="mt-2 divide-y divide-line">
-            {cc.pending_proposals.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 py-2.5 text-[14px]">
-                <span className="min-w-0 flex-1 truncate text-ink">{p.name}<span className="block truncate text-[12.5px] text-ink-3">{p.threat_titles.join(" · ")}</span></span>
-                <Button size="sm" href={`/prepare?proposal=${p.id}`}>Review</Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className={box} aria-label="Hospitals at risk">
-        <h2 className={h}>Hospitals at risk</h2>
-        {cc.hospitals_at_risk.length === 0 ? <p className="mt-3 text-[14px] text-ink-2">No hospital is in a threatened area or under strain.</p> : (
-          <ul className="mt-2 divide-y divide-line">
-            {cc.hospitals_at_risk.slice(0, 5).map((x) => (
-              <li key={x.id} className="py-2 text-[14px]"><span className="text-ink">{x.name}</span><span className="block text-[12.5px] text-ink-3">{[...new Set(x.threats)].join(", ")}</span></li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className={box} aria-label="Areas that could be affected">
-        <h2 className={h}>Areas that could be affected</h2>
-        {cc.areas_at_risk.length === 0 ? <p className="mt-3 text-[14px] text-ink-2">No district is in a threatened area.</p> : (
-          <ul className="mt-2 divide-y divide-line">
-            {cc.areas_at_risk.slice(0, 5).map((z) => (
-              <li key={z.id} className="flex items-center justify-between gap-3 py-2 text-[14px]">
-                <span className="min-w-0 truncate text-ink">{z.name}<span className="block text-[12.5px] text-ink-3">{[...new Set(z.threats)].join(", ")}</span></span>
-                <span className="num shrink-0 text-[12.5px] text-ink-3">{z.population.toLocaleString("en-GB")} people</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className={cx(box, "lg:col-span-3")} aria-label="What to do">
-        <h2 className={h}>What you should do</h2>
-        {cc.actions.length === 0 ? <p className="mt-3 text-[14px] text-ink-2">No action needed now. Keep the plans for the most likely emergencies up to date in <Link href="/scenarios" className="text-accent hover:underline">Emergency Scenarios</Link>.</p> : (
-          <ul className="mt-3 grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
-            {cc.actions.map((a, i) => <li key={i} className="flex gap-3 text-[14px] text-ink-2"><span className="num mt-0.5 text-[12px] text-ink-3">{i + 1}</span><span>{a.action}<span className="block text-[12px] text-ink-3">for: {a.threat}</span></span></li>)}
-          </ul>
-        )}
-        <Advanced>
-          <p className="mt-4 border-t border-line pt-3 text-[12px] text-ink-3">
-            Sources: {cc.sources.map((x) => `${x.name} (${x.status}${x.freshness ? `, ${x.freshness}` : ""})`).join(" · ")} · generated {ist(cc.generated_at)}
-          </p>
-        </Advanced>
-      </section>
-    </div>
   );
 }

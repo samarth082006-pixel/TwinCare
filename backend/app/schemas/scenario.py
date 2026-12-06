@@ -69,5 +69,3 @@ class Scenario(ScenarioIn):
     updated_at: Optional[str] = None
     last_simulation_id: Optional[str] = None
     red_team_rationale: Optional[dict[str, Any]] = None
-    # Set when the scenario was approved from live threat intelligence: the threats it came from.
-    source_threats: Optional[list[dict[str, Any]]] = None

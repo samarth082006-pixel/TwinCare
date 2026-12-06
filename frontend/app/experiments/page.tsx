@@ -14,7 +14,7 @@ const STRATS = ["baseline", "coordinated", "equity"] as const;
 const HYP = [
   { key: "H1", text: "Coordinated optimisation reduces unmet demand and recovery time compared with the independent baseline." },
   { key: "H2", text: "Equity-aware optimisation reduces access disparity, with at most a small loss of overall efficiency." },
-  { key: "H3", text: "Compound disruptions cause more harm than the sum of their components (tested by Red Team exercises in the Emergency Scenarios)." },
+  { key: "H3", text: "Compound disruptions cause more harm than the sum of their components (tested by Red Team exercises in the Scenario Laboratory)." },
 ];
 
 export default function Experiments() {
@@ -56,7 +56,7 @@ export default function Experiments() {
 
   return (
     <>
-      <PageHeader title="Compare Response Plans" description="Repeat a scenario over paired random seeds and compare strategies with descriptive statistics, confidence intervals and paired tests." />
+      <PageHeader title="Experiment Studio" description="Repeat a scenario over paired random seeds and compare strategies with descriptive statistics, confidence intervals and paired tests." />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[440px_1fr]">
         <Card title="New experiment">
           {scenarios.data && valid.length === 0 ? (
@@ -77,7 +77,7 @@ export default function Experiments() {
                 </div>
               </Field>
               <Toggle checked={ablation} onChange={setAblation} label="Also test the Blue Team fixes, alone and combined with coordination" />
-              {ablation && <p className="-mt-2 text-[12px] text-ink-3">Uses the Blue Team fixes from a Red / Blue exercise on this scenario. Run one in the Emergency Scenarios first.</p>}
+              {ablation && <p className="-mt-2 text-[12px] text-ink-3">Uses the Blue Team fixes from a Red / Blue exercise on this scenario. Run one in the Scenario Laboratory first.</p>}
               <div className="grid grid-cols-3 gap-3">
                 <Field label="Trials" htmlFor="ex-n" hint="1–30; ≥ 6 for tests"><input id="ex-n" type="number" min={1} max={30} className={inputCls} value={trials} onChange={(e) => setTrials(Math.max(1, Math.min(30, +e.target.value || 1)))} /></Field>
                 <Field label="First seed" htmlFor="ex-seed"><input id="ex-seed" type="number" min={0} className={inputCls} value={seed} onChange={(e) => setSeed(Math.max(0, +e.target.value || 0))} /></Field>

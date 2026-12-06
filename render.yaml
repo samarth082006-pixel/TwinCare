@@ -24,15 +24,6 @@ services:
       # Optional: a PostgreSQL URL (Render Postgres, Neon, Supabase...) so data survives restarts.
       - key: DATABASE_URL
         sync: false
-      # Live intelligence (docs/intelligence.md). Keys are optional; missing ones are skipped.
-      - key: TWINCARE_INTEL_REFRESH_MINUTES
-        value: "30"
-      - key: TWINCARE_INTEL_CONTACT
-        sync: false
-      - key: TWINCARE_FIRMS_MAP_KEY
-        sync: false
-      - key: TWINCARE_TOMTOM_API_KEY
-        sync: false
       # Optional LLM narration. Leave empty for deterministic-only agents.
       - key: TWINCARE_LLM_PROVIDER
         value: auto

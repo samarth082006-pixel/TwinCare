@@ -70,7 +70,7 @@ export default function Optimisation() {
   return (
     <>
       <PageHeader
-        title="Best Resource Distribution"
+        title="Optimisation"
         description="Plan where patients should go over the next few hours. Compare every hospital taking its nearest patients with a coordinated plan, and with one that puts the most vulnerable areas first."
       />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[380px_1fr]">

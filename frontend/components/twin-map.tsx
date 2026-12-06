@@ -12,7 +12,6 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, Map as MLMap, Marker } from "maplibre-gl";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Filters, Selection } from "@/components/network-graph";
-import type { threatFeatures } from "@/lib/intel";
 import { shortName } from "@/components/network-graph";
 import { districts, GeoVehicle, LngLat, loadRoutes, regionOutline, RouteBook, vehiclesOnRoads } from "@/lib/geo";
 import type { Leg, VehicleState } from "@/lib/playback";
@@ -47,17 +46,11 @@ type Props = {
   compact?: boolean;
   /** Fixed camera tilt in degrees for compact maps (a static 3D view). */
   pitch?: number;
-  /** Threat footprints and markers (see lib/intel threatFeatures). */
-  hazards?: ReturnType<typeof threatFeatures> | null;
-  /** Road routes to draw, as [lon, lat] lines. */
-  routes?: { coordinates: number[][]; color: string; dashed?: boolean }[];
-  /** Extra reference points (e.g. a chosen location, real facilities). */
-  marks?: { lon: number; lat: number; color: string; label?: string; r?: number }[];
   className?: string;
   children?: ReactNode;
 };
 
-export function TwinMap({ view, selection = null, onSelect, filters, focus, clock, legsBy, basemap = "night", tilt = true, follow = false, compact = false, pitch, hazards, routes, marks, className, children }: Props) {
+export function TwinMap({ view, selection = null, onSelect, filters, focus, clock, legsBy, basemap = "night", tilt = true, follow = false, compact = false, pitch, className, children }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const markers = useRef(new Map<string, Marker>());
@@ -258,19 +251,6 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
     if (target) map.flyTo({ center: target, zoom: Math.max(map.getZoom(), 14), duration: 900, essential: true });
   }, [focus, at, view.ambulances]);
 
-  // ---- overlays: threats, routes, reference points
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !styleRev || !map.getSource("tw-hz-area")) return;
-    const empty = { type: "FeatureCollection" as const, features: [] };
-    (map.getSource("tw-hz-area") as GeoJSONSource).setData(hazards?.areas || empty);
-    (map.getSource("tw-hz-pt") as GeoJSONSource).setData(hazards?.points || empty);
-    (map.getSource("tw-routes") as GeoJSONSource).setData({ type: "FeatureCollection", features: (routes || []).map((r, i) => ({
-      type: "Feature", properties: { c: r.color, d: r.dashed ? 1 : 0, i }, geometry: { type: "LineString", coordinates: r.coordinates } })) });
-    (map.getSource("tw-marks") as GeoJSONSource).setData({ type: "FeatureCollection", features: (marks || []).map((m) => ({
-      type: "Feature", properties: { c: m.color, l: m.label || "", r: m.r ?? 6 }, geometry: { type: "Point", coordinates: [m.lon, m.lat] } })) });
-  }, [hazards, routes, marks, styleRev]);
-
   return (
     <div className={`overflow-hidden ${className || "relative"}`}>
       <div ref={box} className="h-full w-full" />
@@ -284,7 +264,7 @@ function installLayers(map: MLMap, basemapRef: { current: Basemap }) {
   const empty = { type: "FeatureCollection" as const, features: [] };
   const beforeLabels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
   const add = (id: string) => { if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: empty }); };
-  ["tw-zones", "tw-outline", "tw-links", "tw-vehicles", "tw-paths", "tw-hz-area", "tw-hz-pt", "tw-routes", "tw-marks"].forEach(add);
+  ["tw-zones", "tw-outline", "tw-links", "tw-vehicles", "tw-paths"].forEach(add);
   if (!map.getLayer("tw-zone-fill")) {
     map.addLayer({ id: "tw-zone-fill", type: "fill", source: "tw-zones", paint: {
       "fill-color": ["interpolate", ["linear"], ["get", "p"], 0, night ? "#64748b" : "#94a3b8", 0.3, "#f2a900", 1, "#e5484d"],
@@ -303,18 +283,6 @@ function installLayers(map: MLMap, basemapRef: { current: Basemap }) {
     map.addLayer({ id: "tw-paths", type: "line", source: "tw-paths", layout: { "line-cap": "round", "line-join": "round" }, paint: {
       "line-color": ["get", "c"], "line-width": ["case", ["get", "sel"], 4, 2], "line-opacity": ["case", ["get", "sel"], 0.95, 0.45],
     } });
-    map.addLayer({ id: "tw-hz-fill", type: "fill", source: "tw-hz-area", paint: { "fill-color": ["get", "c"], "fill-opacity": ["case", ["==", ["get", "est"], 1], 0.08, 0.16] } }, beforeLabels);
-    map.addLayer({ id: "tw-hz-line", type: "line", source: "tw-hz-area", paint: {
-      "line-color": ["get", "c"], "line-width": 2, "line-opacity": 0.85, "line-dasharray": ["case", ["==", ["get", "est"], 1], ["literal", [2, 2]], ["literal", [1, 0]]] } });
-    map.addLayer({ id: "tw-routes", type: "line", source: "tw-routes", layout: { "line-cap": "round", "line-join": "round" }, paint: {
-      "line-color": ["get", "c"], "line-width": 4, "line-opacity": 0.9, "line-dasharray": ["case", ["==", ["get", "d"], 1], ["literal", [1.5, 1.5]], ["literal", [1, 0]]] } });
-    map.addLayer({ id: "tw-hz-pt", type: "circle", source: "tw-hz-pt", paint: {
-      "circle-radius": 7, "circle-color": ["get", "c"], "circle-stroke-color": night ? "#0b1017" : "#ffffff", "circle-stroke-width": 2.5 } });
-    map.addLayer({ id: "tw-marks", type: "circle", source: "tw-marks", paint: {
-      "circle-radius": ["get", "r"], "circle-color": ["get", "c"], "circle-stroke-color": night ? "#0b1017" : "#ffffff", "circle-stroke-width": 2 } });
-    map.addLayer({ id: "tw-marks-label", type: "symbol", source: "tw-marks", filter: ["!=", ["get", "l"], ""], layout: {
-      "text-field": ["get", "l"], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.2], "text-anchor": "top", "text-optional": true,
-    }, paint: { "text-color": night ? "#e2e8f0" : "#1e293b", "text-halo-color": night ? "#0b1017" : "#ffffff", "text-halo-width": 1.4 } });
     map.addLayer({ id: "tw-zone-label", type: "symbol", source: "tw-zones", layout: {
       "text-field": ["format", ["get", "name"], { "text-font": ["literal", FONT_B], "font-scale": 1 }, ["get", "sub"], { "text-font": ["literal", FONT], "font-scale": 0.85 }],
       "text-size": 12, "text-anchor": "center", "text-allow-overlap": false, "text-variable-anchor": ["center", "top", "bottom"], "symbol-placement": "point",
