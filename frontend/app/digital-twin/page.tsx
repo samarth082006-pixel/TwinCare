@@ -247,7 +247,7 @@ export default function DigitalTwin() {
                   <label className="mb-4 flex items-center gap-2 text-[13px] text-ink-2"><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="accent-[var(--accent)]" />Follow this ambulance</label>
                   <VehicleDetail clock={clock} legsBy={legsBy} view={v} id={selection.id} />
                 </>
-              ) : <EntityDetail view={v} sel={selection} simId={chosen} hour={hour} onPickAmbulance={(id) => select({ kind: "ambulance", id })} />}
+              ) : <EntityDetail view={v} sel={selection} simId={chosen} hour={hour} onPickAmbulance={(id) => select({ kind: "ambulance", id })} onPick={select} />}
             </Drawer>
           ) : (
             <>
@@ -385,7 +385,27 @@ function entityTitle(v: NetworkView, s: NonNullable<Selection>) {
   return `Ambulances at ${v.zones.find((z) => z.id === s.id)?.name || v.hospitals.find((h) => h.id === s.id)?.name || s.id}`;
 }
 
-function EntityDetail({ view, sel, simId, hour, onPickAmbulance }: { view: NetworkView; sel: NonNullable<Selection>; simId: string | null; hour: number; onPickAmbulance: (id: string) => void }) {
+/** A short labelled group of rows, so a long table reads as a few small ones. */
+function Group({ title, rows }: { title: string; rows: [React.ReactNode, React.ReactNode][] }) {
+  return (
+    <section>
+      <h3 className="mb-1.5 text-[12.5px] font-semibold text-ink-2">{title}</h3>
+      <KV rows={rows} />
+    </section>
+  );
+}
+
+function EntityDetail({ view, sel, simId, hour, onPickAmbulance, onPick }: { view: NetworkView; sel: NonNullable<Selection>; simId: string | null; hour: number; onPickAmbulance: (id: string) => void; onPick: (s: Selection) => void }) {
+  // Names instead of codes; each one selects that place on the map.
+  const nameOf = (id: string) => view.hospitals.find((x) => x.id === id)?.name || view.zones.find((x) => x.id === id)?.name || view.depots.find((x) => x.id === id)?.name || id;
+  const kindOf = (id: string) => (view.hospitals.some((x) => x.id === id) ? "hospital" : view.zones.some((x) => x.id === id) ? "zone" : view.depots.some((x) => x.id === id) ? "depot" : null) as EntityKind | null;
+  const go = (id: string) => {
+    const k = kindOf(id);
+    return k ? <button type="button" onClick={(e) => { e.stopPropagation(); onPick({ kind: k, id }); }} className="font-sans text-accent hover:underline">{nameOf(id)}</button> : id;
+  };
+  const many = (ids: string[]) => ids.length ? (
+    <span className="flex flex-wrap justify-end gap-x-2 gap-y-0.5">{ids.map((id, i) => <span key={id}>{go(id)}{i < ids.length - 1 ? "," : ""}</span>)}</span>
+  ) : "none";
   const events = useApi<{ items: EventRec[]; total: number }>(simId && sel.kind !== "ambulance" ? `/api/simulations/${simId}/events?entity=${sel.id}&system_only=true&limit=300` : null);
   const prop = useApi<{ records: Propagation[] }>(simId ? `/api/simulations/${simId}/propagation` : null);
   const links = useMemo(() => (prop.data?.records || []).filter((p) => p.to === sel.id || p.from === sel.id).slice(0, 12), [prop.data, sel.id]);
@@ -398,17 +418,26 @@ function EntityDetail({ view, sel, simId, hour, onPickAmbulance }: { view: Netwo
     body = (
       <>
         <div className="mb-3 flex flex-wrap gap-2"><StatusBadge status={h.operational_status} /><Tag>{h.facility_type}</Tag>{h.shortage?.map((r) => <Tag key={r} tone="serious">short: {r.replace("_", " ")}</Tag>)}</div>
-        <KV rows={[
-          ["Occupancy", `${h.occupied_beds} / ${h.effective_beds ?? h.total_beds} (${pct(h.occupancy_ratio ?? 0, 0)})`],
-          ["Total beds", `${h.total_beds}${h.effective_beds !== undefined && h.effective_beds !== h.total_beds ? ` (${h.effective_beds} usable)` : ""}`],
-          ["Available beds", h.available_beds], ["ICU", `${h.icu_occupied} / ${h.icu_capacity}`],
-          ["Staff on duty", `${h.available_staff} / ${h.staff_capacity}`], ["Staff-limited occupancy", h.staff_limit ?? Math.round(h.available_staff * h.patients_per_staff)],
-          ["Intake capacity", `${h.intake_capacity ?? h.emergency_capacity} /h`],
-          ["Admissions last hour", h.admissions_last_hour ?? "–"], ["Turned away last hour", h.rejections_last_hour ?? "–"],
-          ["Consumables", `${fmt(h.inventory.consumables, 0)} (${pct(h.inventory_ratio?.consumables ?? h.inventory.consumables / h.inventory_par.consumables, 0)} of par)`],
-          ["Critical kits", `${fmt(h.inventory.critical_kits, 0)} (${pct(h.inventory_ratio?.critical_kits ?? h.inventory.critical_kits / h.inventory_par.critical_kits, 0)} of par)`],
-          ["Supplied by", h.depot_id], ["Coordinates", `${h.latitude.toFixed(3)}, ${h.longitude.toFixed(3)}`],
-        ]} />
+        <div className="flex flex-col gap-4">
+          <Group title="Beds" rows={[
+            ["Occupancy", `${h.occupied_beds} / ${h.effective_beds ?? h.total_beds} (${pct(h.occupancy_ratio ?? 0, 0)})`],
+            ["Total beds", `${h.total_beds}${h.effective_beds !== undefined && h.effective_beds !== h.total_beds ? ` (${h.effective_beds} usable)` : ""}`],
+            ["Available beds", h.available_beds], ["ICU", `${h.icu_occupied} / ${h.icu_capacity}`],
+          ]} />
+          <Group title="Patients" rows={[
+            ["Intake capacity", `${h.intake_capacity ?? h.emergency_capacity} /h`],
+            ["Admissions last hour", h.admissions_last_hour ?? "–"], ["Turned away last hour", h.rejections_last_hour ?? "–"],
+          ]} />
+          <Group title="Staff" rows={[
+            ["Staff on duty", `${h.available_staff} / ${h.staff_capacity}`], ["Staff-limited occupancy", h.staff_limit ?? Math.round(h.available_staff * h.patients_per_staff)],
+          ]} />
+          <Group title="Supplies" rows={[
+            ["Consumables", `${fmt(h.inventory.consumables, 0)} (${pct(h.inventory_ratio?.consumables ?? h.inventory.consumables / h.inventory_par.consumables, 0)} of par)`],
+            ["Critical kits", `${fmt(h.inventory.critical_kits, 0)} (${pct(h.inventory_ratio?.critical_kits ?? h.inventory.critical_kits / h.inventory_par.critical_kits, 0)} of par)`],
+            ["Supplied by", go(h.depot_id)],
+          ]} />
+          <Group title="Location" rows={[["Coordinates", `${h.latitude.toFixed(3)}, ${h.longitude.toFixed(3)}`]]} />
+        </div>
       </>
     );
   } else if (sel.kind === "zone") {
@@ -417,18 +446,22 @@ function EntityDetail({ view, sel, simId, hour, onPickAmbulance }: { view: Netwo
     const conns = view.connections.filter((c) => (c.source === z.id || c.target === z.id) && c.kind === "road");
     body = (
       <>
-        <KV rows={[
-          ["Synthetic population", fmt(z.synthetic_population, 0)], ["Vulnerability score", `${z.vulnerability_score.toFixed(2)} (synthetic)`],
-          ["Access priority", z.access_priority.toFixed(2)], ["Normal demand", `${z.demand_rate.toFixed(2)} /h`],
-          ["Current demand", `${(z.current_demand_rate ?? z.demand_rate).toFixed(2)} /h`], ["Demand multiplier", `×${(z.demand_multiplier ?? 1).toFixed(2)}`],
-          ["Arrivals last hour", z.arrivals_last_hour ?? "–"], ["Unmet last hour", z.unmet_last_hour ?? "–"],
-        ]} />
-        <h3 className="mt-4 mb-1.5 text-[13px] font-medium text-ink-2">Healthcare connections</h3>
+        <div className="flex flex-col gap-4">
+          <Group title="People" rows={[
+            ["Synthetic population", fmt(z.synthetic_population, 0)], ["Vulnerability score", `${z.vulnerability_score.toFixed(2)} (synthetic)`],
+            ["Access priority", z.access_priority.toFixed(2)],
+          ]} />
+          <Group title="Demand" rows={[
+            ["Normal demand", `${z.demand_rate.toFixed(2)} /h`], ["Current demand", `${(z.current_demand_rate ?? z.demand_rate).toFixed(2)} /h`],
+            ["Demand multiplier", `×${(z.demand_multiplier ?? 1).toFixed(2)}`],
+          ]} />
+          <Group title="Last hour" rows={[["Arrivals", z.arrivals_last_hour ?? "–"], ["Not served", z.unmet_last_hour ?? "–"]]} />
+        </div>
+        <h3 className="mt-4 mb-1.5 text-[12.5px] font-semibold text-ink-2">Healthcare connections</h3>
         <ul className="space-y-1 text-[13px]">
           {conns.map((c) => {
             const other = c.source === z.id ? c.target : c.source;
-            const name = view.hospitals.find((h) => h.id === other)?.name || view.zones.find((x) => x.id === other)?.name || other;
-            return <li key={c.id} className="flex justify-between gap-2"><span className="text-ink-2">{name}</span><span className="num flex items-center gap-2 text-ink-3">{c.travel_minutes.toFixed(0)} min {c.status && c.status !== "open" && <StatusBadge status={c.status} />}</span></li>;
+            return <li key={c.id} className="flex justify-between gap-2"><span className="text-ink-2">{go(other)}</span><span className="num flex items-center gap-2 text-ink-3">{c.travel_minutes.toFixed(0)} min {c.status && c.status !== "open" && <StatusBadge status={c.status} />}</span></li>;
           })}
         </ul>
       </>
@@ -439,13 +472,17 @@ function EntityDetail({ view, sel, simId, hour, onPickAmbulance }: { view: Netwo
     body = (
       <>
         <div className="mb-3"><StatusBadge status={d.operational_status} /></div>
-        <KV rows={[
-          ["Distribution capacity", `${pct(d.capacity_factor ?? 1, 0)} of normal`],
-          ["Consumables in stock", `${fmt(d.inventory.consumables, 0)} / ${fmt(d.storage_capacity.consumables, 0)}`],
-          ["Critical kits in stock", `${fmt(d.inventory.critical_kits, 0)} / ${fmt(d.storage_capacity.critical_kits, 0)}`],
-          ["Dispatch per 8 h cycle", `${fmt(d.distribution_capacity.consumables, 0)} consumables · ${fmt(d.distribution_capacity.critical_kits, 0)} kits`],
-          ["Hospitals supplied", view.hospitals.filter((h) => h.depot_id === d.id).map((h) => h.id).join(", ")],
-        ]} />
+        <div className="flex flex-col gap-4">
+          <Group title="Stock" rows={[
+            ["Consumables in stock", `${fmt(d.inventory.consumables, 0)} / ${fmt(d.storage_capacity.consumables, 0)}`],
+            ["Critical kits in stock", `${fmt(d.inventory.critical_kits, 0)} / ${fmt(d.storage_capacity.critical_kits, 0)}`],
+          ]} />
+          <Group title="Deliveries" rows={[
+            ["Distribution capacity", `${pct(d.capacity_factor ?? 1, 0)} of normal`],
+            ["Dispatch per 8 h cycle", `${fmt(d.distribution_capacity.consumables, 0)} consumables · ${fmt(d.distribution_capacity.critical_kits, 0)} kits`],
+            ["Hospitals supplied", many(view.hospitals.filter((h) => h.depot_id === d.id).map((h) => h.id))],
+          ]} />
+        </div>
       </>
     );
   } else {
@@ -456,7 +493,7 @@ function EntityDetail({ view, sel, simId, hour, onPickAmbulance }: { view: Netwo
           <li key={a.id}>
             <button onClick={() => onPickAmbulance(a.id)} className="flex w-full items-center justify-between gap-2 rounded-lg border border-line px-2.5 py-2 text-left transition-colors hover:bg-surface-2">
               <span className="num text-ink">{a.id}</span>
-              <span className="text-ink-3">base {a.base_zone}{a.destination ? ` → ${a.destination}` : ""}</span>
+              <span className="min-w-0 flex-1 truncate text-ink-3">based at {nameOf(a.base_zone)}{a.destination ? ` → ${nameOf(a.destination)}` : ""}</span>
               <StatusBadge status={a.availability_status} />
             </button>
           </li>
