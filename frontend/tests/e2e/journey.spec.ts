@@ -50,7 +50,7 @@ test("navigate, build a scenario, launch it and replay it in the twin", async ({
   await page.getByRole("link", { name: "Open in City Map" }).click();
   await expect(page.getByRole("heading", { name: "City Map" })).toBeVisible();
   const opt = await page.locator("option", { hasText: scenarioName }).first().getAttribute("value");
-  await page.getByLabel("Run shown").selectOption(opt!);
+  await page.getByLabel("Showing").selectOption(opt!);
   // the street map loads with every hospital and depot placed on it
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await expect(page.locator(".tw-hospital")).toHaveCount(8);

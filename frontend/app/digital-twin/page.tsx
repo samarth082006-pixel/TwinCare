@@ -1,12 +1,12 @@
 "use client";
 
-import { ChevronDown, Layers, RotateCcw, Search } from "lucide-react";
+import { Ambulance, ChevronDown, Hospital, Layers, MapPin, RotateCcw, Search, Warehouse } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_FILTERS, EntityKind, Filters, Selection } from "@/components/network-graph";
 import { Basemap, TwinMap } from "@/components/twin-map";
 import { EventFeed, Timeline, Transport, VehicleDetail } from "@/components/simulator";
-import { clock as fmtClock } from "@/lib/playback";
+import { clock as fmtClock, VEHICLE_LABEL, vehiclesAt } from "@/lib/playback";
 import { Clock, useBusyAmbulances, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
 import { Button, ConfirmDialog, Drawer, Empty, ErrorState, inputCls, KV, Loading, Segmented, StatusBadge, Tag, Toggle } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
@@ -24,6 +24,12 @@ export default function DigitalTwin() {
   const { toast } = useToast();
   const sims = useApi<Simulation[]>("/api/simulations?limit=40");
   const completed = (sims.data || []).filter((s) => s.status === "completed");
+  // Newest first, drills (both nights of an exercise) apart from other runs.
+  const runGroups = useMemo(() => {
+    const newest = [...completed].sort((a, b) => (b.started_at || "").localeCompare(a.started_at || ""));
+    const drill = (s: Simulation) => (s.parent || "").startsWith("arena_");
+    return [{ label: "Emergency drills", runs: newest.filter(drill) }, { label: "Other runs", runs: newest.filter((s) => !drill(s)) }];
+  }, [completed]);
   const activeId = overview?.view.simulation_id || null;
   const [simId, setSimId] = useState<string | "initial" | null>(null);
   const chosen = simId === null ? activeId || completed[0]?.id || null : simId === "initial" ? null : simId;
@@ -98,6 +104,29 @@ export default function DigitalTwin() {
     ...v.ambulances.map((a) => ({ kind: "ambulance" as const, id: a.id, name: `Ambulance ${a.id}` })),
   ] : [], [v]);
   const matches = query.trim() ? entities.filter((e) => `${e.id} ${e.name}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8) : [];
+  const [active, setActive] = useState(0);
+  const pick = (m: { kind: EntityKind; id: string }) => { select({ kind: m.kind, id: m.id }); setQuery(""); setActive(0); };
+  /** A few words on how each search result is doing right now. */
+  const hint = (m: { kind: EntityKind; id: string }): { text: string; tone: "ok" | "warn" | "crit" | "muted" } => {
+    if (!v) return { text: "", tone: "muted" };
+    if (m.kind === "hospital") {
+      const h = v.hospitals.find((x) => x.id === m.id)!;
+      const occ = h.occupied_beds / Math.max(1, h.effective_beds ?? h.total_beds);
+      if (h.operational_status === "critical" || h.operational_status === "offline") return { text: h.operational_status === "offline" ? "Offline" : `Critical, ${Math.round(occ * 100)}% full`, tone: "crit" };
+      return { text: `${Math.round(occ * 100)}% full`, tone: occ >= 0.9 ? "crit" : occ >= 0.75 ? "warn" : "ok" };
+    }
+    if (m.kind === "zone") {
+      const z = v.zones.find((x) => x.id === m.id)!;
+      return z.unmet_last_hour ? { text: `${z.unmet_last_hour} not served last hour`, tone: "warn" } : { text: "All served", tone: "ok" };
+    }
+    if (m.kind === "depot") {
+      const d = v.depots.find((x) => x.id === m.id)!;
+      return d.operational_status === "operational" ? { text: "Working", tone: "ok" } : { text: `${Math.round((d.capacity_factor ?? 1) * 100)}% capacity`, tone: "warn" };
+    }
+    const a = v.ambulances.find((x) => x.id === m.id)!;
+    const state = pb && legsBy ? vehiclesAt(clock.time, legsBy, v.ambulances, () => [0, 0]).find((x) => x.id === m.id)?.state : (a.availability_status === "available" ? "available" : "dispatched");
+    return state === "available" ? { text: "Free", tone: "ok" } : { text: state ? VEHICLE_LABEL[state] : "Busy", tone: "warn" };
+  };
 
   const [basemap, setBasemap] = useState<Basemap>("night");
   const [tilt, setTilt] = useState(true);
@@ -131,29 +160,50 @@ export default function DigitalTwin() {
 
       {/* Left: run, search, layers */}
       <div className={`absolute top-3 left-3 z-10 flex w-[340px] max-w-[calc(100%-24px)] flex-col gap-3 rounded-xl p-3 ${glass}`}>
-        <select className={`${inputCls} w-full`} value={chosen || "initial"} onChange={(e) => choose(e.target.value)} aria-label="Run shown">
-          <option value="initial">Initial network (no run)</option>
-          {completed.map((s) => (
-            <option key={s.id} value={s.id}>{s.scenario_name} · {STRATEGY_LABEL[s.strategy]}{s.id === activeId ? " (active)" : ""}</option>
-          ))}
-        </select>
+        <label className="flex flex-col gap-1">
+          <span className="text-[12px] text-ink-3">Showing</span>
+          <select className={`${inputCls} w-full`} value={chosen || "initial"} onChange={(e) => choose(e.target.value)}>
+            <option value="initial">Normal day, before any emergency</option>
+            {runGroups.map((g) => g.runs.length > 0 && (
+              <optgroup key={g.label} label={g.label}>
+                {g.runs.map((s) => <option key={s.id} value={s.id}>{runLabel(s)}{s.id === activeId ? " · on Home" : ""}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
           <input
             className={`${inputCls} w-full pl-8`} placeholder="Find a hospital, area or ambulance" value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && matches[0]) { select({ kind: matches[0].kind, id: matches[0].id }); setQuery(""); } if (e.key === "Escape") setQuery(""); }}
+            onChange={(e) => { setQuery(e.target.value); setActive(0); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" && matches.length) { e.preventDefault(); setActive((i) => (i + 1) % matches.length); }
+              if (e.key === "ArrowUp" && matches.length) { e.preventDefault(); setActive((i) => (i - 1 + matches.length) % matches.length); }
+              if (e.key === "Enter" && matches[active]) pick(matches[active]);
+              if (e.key === "Escape") { setQuery(""); setActive(0); }
+            }}
+            role="combobox" aria-expanded={matches.length > 0} aria-controls="tw-search-results" aria-autocomplete="list"
+            aria-activedescendant={matches[active] ? `tw-r-${matches[active].kind}-${matches[active].id}` : undefined}
             aria-label="Find an entity on the map"
           />
-          {matches.length > 0 && (
-            <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-line bg-surface shadow-lg" role="listbox">
-              {matches.map((m) => (
-                <li key={m.kind + m.id}>
-                  <button className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] hover:bg-surface-2" onClick={() => { select({ kind: m.kind, id: m.id }); setQuery(""); }}>
-                    <span className="text-ink">{m.name}</span><span className="num text-[11px] text-ink-3">{m.kind}</span>
-                  </button>
-                </li>
-              ))}
+          {query.trim() && (
+            <ul id="tw-search-results" className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-line bg-surface shadow-lg" role="listbox">
+              {matches.length ? matches.map((m, i) => {
+                const I = KIND_ICON[m.kind], h = hint(m);
+                return (
+                  <li key={m.kind + m.id} id={`tw-r-${m.kind}-${m.id}`} role="option" aria-selected={i === active}>
+                    <button className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-surface-2 ${i === active ? "bg-surface-2" : ""}`}
+                      onMouseEnter={() => setActive(i)} onClick={() => pick(m)}>
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-md" style={{ background: `color-mix(in oklab, ${KIND_INK[m.kind]} 18%, transparent)`, color: KIND_INK[m.kind] }}><I className="size-3.5" aria-hidden /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-ink">{m.name}</span>
+                        <span className="block text-[11px] text-ink-3">{KIND_WORD[m.kind]}</span>
+                      </span>
+                      {h.text && <span className={`shrink-0 text-[11.5px] ${HINT_INK[h.tone]}`}>{h.text}</span>}
+                    </button>
+                  </li>
+                );
+              }) : <li className="px-3 py-2 text-[13px] text-ink-3">Nothing matches &ldquo;{query.trim()}&rdquo;</li>}
             </ul>
           )}
         </div>
@@ -263,6 +313,19 @@ function SimClock({ clock, view, busy, name, strategy, glass }: { clock: Clock; 
       <StatusBadge status={view.network_status} label={view.network_status.replace("_", " ")} />
     </div>
   );
+}
+
+const KIND_ICON = { hospital: Hospital, zone: MapPin, depot: Warehouse, ambulance: Ambulance } as const;
+const KIND_INK = { hospital: "#e5484d", zone: "#94a3b8", depot: "#8b5cf6", ambulance: "#f2a900" } as const;
+const KIND_WORD = { hospital: "Hospital", zone: "Area", depot: "Supply depot", ambulance: "Ambulance" } as const;
+const HINT_INK = { ok: "text-ok-ink", warn: "text-warn-ink", crit: "text-crit-ink", muted: "text-ink-3" } as const;
+
+/** A run as a person would name it: what happened, which night of a drill, the plan, and when. */
+function runLabel(s: Simulation) {
+  const night = ["exercise: with fixes", "arena: defended"].includes(s.label) ? " · with Blue Team fixes"
+    : ["exercise: emergency", "arena: attack"].includes(s.label) ? " · without fixes" : "";
+  const when = s.started_at ? new Date(s.started_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
+  return `${s.scenario_name}${night} · ${STRATEGY_LABEL[s.strategy] || s.strategy}${when ? ` · ${when}` : ""}`;
 }
 
 function MapKey() {

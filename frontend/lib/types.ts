@@ -56,7 +56,7 @@ export type Metrics = Record<string, number | null | boolean | Record<string, nu
 
 export type Simulation = {
   id: string; scenario_id: string; scenario_name: string; strategy: string; random_seed: number; duration: number; status: string;
-  started_at: string; completed_at: string | null; label: string; metrics?: Metrics; error?: string; interventions?: Record<string, unknown>;
+  started_at: string; completed_at: string | null; label: string; parent?: string | null; metrics?: Metrics; error?: string; interventions?: Record<string, unknown>;
   zone_metrics?: Record<string, { resolved: number; unmet: number; unmet_fraction: number; avg_wait_hours: number | null; vulnerability: number }>;
   hospital_metrics?: Record<string, { overload_hours: number; shortage_hours: number; peak_occupancy: number; admissions: number; critical_hours: number }>;
   progress?: { progress?: number; latest?: { t: number; network_status: string } } | null;
