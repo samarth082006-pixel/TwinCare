@@ -39,7 +39,7 @@ export default function Dashboard() {
   const simId = ov?.view.simulation_id;
   const sims = useApi<Simulation[]>("/api/simulations?limit=8", 8000);
   const exps = useApi<Experiment[]>("/api/experiments?limit=6", 8000);
-  const map = useApi<NetworkView>(ov && details ? (simId ? `/api/network?simulation_id=${simId}&hour=${ov.view.hour}` : "/api/network?view=initial") : null);
+  const map = useApi<NetworkView>(ov ? (simId ? `/api/network?simulation_id=${simId}&hour=${ov.view.hour}` : "/api/network?view=initial") : null);
 
   if (overviewError && !ov) return <><PageHeader title="Home" /><ErrorState message={overviewError} onRetry={reloadOverview} /></>;
   if (!ov) return <><PageHeader title="Home" /><Loading label="Loading the city" /></>;
@@ -50,7 +50,6 @@ export default function Dashboard() {
   const st = STATUS[s.network_status] || STATUS.normal;
   const hospitals = [...ov.hospitals].sort((a, b) => (b.occupancy_ratio || 0) - (a.occupancy_ratio || 0));
   const zoneData = [...ov.zones].sort((a, b) => (b.current_demand_rate ?? b.demand_rate) - (a.current_demand_rate ?? a.demand_rate)).map((z) => ({ name: z.name, rate: +(z.current_demand_rate ?? z.demand_rate).toFixed(2) }));
-  const running = ov.running_simulations.length > 0;
 
   return (
     <>
@@ -71,6 +70,18 @@ export default function Dashboard() {
           <div><dt className="text-[13px] text-ink-3">Ambulances free</dt><dd className="display num text-[30px] text-ink">{s.available_ambulances}<span className="text-[15px] text-ink-3"> of {s.ambulances}</span></dd></div>
           <div><dt className="text-[13px] text-ink-3">{active ? "Not admitted, whole drill" : "Patients not admitted"}</dt><dd className="display num text-[30px] text-ink">{active?.metrics ? fmt(active.metrics.unmet_demand, 0) : "0"}</dd></div>
         </dl>
+      </section>
+
+      {/* Map preview: the same live map as the City Map page, smaller */}
+      <section aria-label="City map preview" className="relative mb-4 overflow-hidden rounded-2xl border border-line bg-[var(--map-bg)]">
+        <div className="relative h-[400px] max-md:h-[300px]">
+          {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact className="absolute! inset-0 h-full w-full" />
+            : map.error ? <div className="p-4"><ErrorState message={map.error} onRetry={map.reload} /></div>
+            : <div className="h-full animate-pulse bg-surface-2" />}
+        </div>
+        <Link href="/digital-twin" className="absolute top-4 right-4 flex items-center gap-1.5 rounded-lg border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.84)] px-3 py-2 text-[13.5px] text-ink backdrop-blur-md transition-colors hover:text-accent">
+          Open City Map <ArrowUpRight className="size-3.5" aria-hidden />
+        </Link>
       </section>
 
       <WeatherAlerts />
@@ -100,43 +111,13 @@ export default function Dashboard() {
           className="flex items-center gap-2 rounded-lg px-1 py-1 text-[14px] text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent">
           <ChevronDown className={cx("size-4 transition-transform", details && "rotate-180")} aria-hidden />
           {details ? "Hide details" : "Show details"}
-          <span className="text-ink-3 max-sm:hidden">map, charts, hospital beds, past drills and comparisons</span>
+          <span className="text-ink-3 max-sm:hidden">key figures, charts, hospital beds, past drills and comparisons</span>
         </button>
       </div>
 
       {details && (<div className="mt-4">
-      {/* Hero: the city at night, with the network's state written over it */}
-      <section aria-label="Bengaluru network" className="relative mb-4 overflow-hidden rounded-2xl border border-line bg-[var(--map-bg)]">
-        <div className="relative h-[620px] max-md:h-[460px]">
-          {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact className="absolute! inset-0 h-full w-full" />
-            : map.error ? <div className="p-4"><ErrorState message={map.error} onRetry={map.reload} /></div> : null}
-        </div>
-
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-5 max-md:p-3">
-          <div className="pointer-events-auto max-w-[400px] rounded-xl border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.84)] px-5 py-4 shadow-[var(--shadow-float)] backdrop-blur-md">
-            <p className="text-[13px] text-ink-2">
-              Bengaluru network{active ? <> at <span className="num text-ink">hour {ov.view.hour}{ov.view.duration ? ` of ${ov.view.duration}` : ""}</span></> : ", before any emergency"}
-            </p>
-            <div className={cx("display mt-2 flex items-center gap-3 text-[58px] max-md:text-[42px]", st.ink)}>
-              <st.Icon className="size-10 shrink-0 max-md:size-7" strokeWidth={2.25} aria-hidden />
-              <span>{st.label}</span>
-            </div>
-            <p className="mt-3 text-[13px] leading-relaxed text-ink-2">{st.text}</p>
-            <Link href="/mission" className="mt-4 flex h-11 items-center justify-center gap-2 rounded-xl bg-accent text-[14.5px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_84%,white)]">
-              Start a drill <ArrowUpRight className="size-4" aria-hidden />
-            </Link>
-            <p className="mt-4 flex flex-wrap items-center gap-x-2 border-t border-line pt-3 text-[13px] text-ink-3">
-              {running ? <StatusBadge status="running" label={`${ov.running_simulations.length} running`} /> : null}
-              <span className="truncate text-ink">{active ? active.scenario_name : "Initial network state"}</span>
-              {active && <span>{STRATEGY_LABEL[active.strategy]}</span>}
-            </p>
-          </div>
-          <Link href="/digital-twin" className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.84)] px-3 py-2 text-[13px] whitespace-nowrap text-ink-2 backdrop-blur-md transition-colors hover:text-ink max-md:hidden">
-            Open City Map <ArrowUpRight className="size-3.5" aria-hidden />
-          </Link>
-        </div>
-
-        <dl className="grid grid-cols-6 border-t border-line bg-surface max-xl:grid-cols-3 max-sm:grid-cols-2 [&>div]:border-line [&>div+div]:border-l max-xl:[&>div:nth-child(4)]:border-l-0 max-xl:[&>div:nth-child(n+4)]:border-t">
+      <section aria-label="City figures" className="mb-4 overflow-hidden rounded-2xl border border-line">
+        <dl className="grid grid-cols-6 bg-surface max-xl:grid-cols-3 max-sm:grid-cols-2 [&>div]:border-line [&>div+div]:border-l max-xl:[&>div:nth-child(4)]:border-l-0 max-xl:[&>div:nth-child(n+4)]:border-t">
           <Figure label="Beds free" value={fmt(s.available_beds, 0)} hint={`of ${fmt(s.total_beds, 0)} usable`} tone={s.available_beds < 0.1 * s.total_beds ? "crit" : undefined} />
           <Figure label="Ambulances out" value={`${s.active_ambulances}/${s.ambulances}`} hint={`${s.available_ambulances} free`} tone={s.active_ambulances >= 0.8 * s.ambulances ? "warn" : undefined} />
           <Figure label="Emergency calls" value={<>{fmt(s.demand_rate, 1)}<span className="text-[18px] text-ink-3"> /h</span></>} hint={active ? `at hour ${ov.view.hour}` : "normal day"} />
