@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import { Card, PageHeader } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Documentation" };
+export const metadata: Metadata = { title: "Help" };
 
 const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
   {
     id: "journey", title: "Getting started",
     body: (
       <ol className="list-decimal space-y-1 pl-5">
-        <li>Scenario Laboratory: pick a template (for example Heatwave) and adjust the disruptions, or let the Red Team design an emergency.</li>
+        <li>Emergency Scenarios: pick a template (for example Heatwave) and adjust the disruptions, or let the Red Team design an emergency.</li>
         <li>Start a Red / Blue exercise. The Red Team lists what went wrong in the emergency; the Blue Team proposes fixes. Choose the fixes to test and compare before and after.</li>
-        <li>Or run a scenario once and watch it in the Digital Twin: scrub through simulated hours and select places to see why their status changed.</li>
-        <li>Experiment Studio: repeat a scenario many times to compare strategies; generate a report from the results.</li>
-        <li>Resilience Reports: read, print, or export CSV/JSON. Reports persist across refreshes.</li>
+        <li>Or run a scenario once and watch it in the Live City Map: scrub through simulated hours and select places to see why their status changed.</li>
+        <li>Compare Plans: repeat a scenario many times to compare strategies; generate a report from the results.</li>
+        <li>Reports: read, print, or export CSV/JSON. Reports persist across refreshes.</li>
       </ol>
     ),
   },
@@ -30,8 +30,8 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     id: "status", title: "Network status levels",
     body: (
       <ul className="list-disc space-y-1 pl-5">
-        <li><b>Normal</b>: no facility critical, no shortages, no unmet demand.</li>
-        <li><b>Under pressure</b>: 3+ facilities at or above 90% occupancy, any supply shortage, waiting queue above 10, or some unmet demand.</li>
+        <li><b>Normal</b>: no facility critical, no shortages, no patients not admitted.</li>
+        <li><b>Under pressure</b>: 3+ facilities at or above 90% occupancy, any supply shortage, waiting queue above 10, or some patients not admitted.</li>
         <li><b>Critical</b>: 2+ facilities critical or offline, or at least 10% of demand unmet over the last 6 hours.</li>
         <li><b>Recovering</b>: back within normal thresholds after a period of pressure.</li>
       </ul>
@@ -41,7 +41,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     id: "strategies", title: "Strategies",
     body: (
       <ul className="list-disc space-y-1 pl-5">
-        <li><b>Independent baseline</b>: patients go to the nearest eligible hospital; each hospital is resupplied only by its own depot.</li>
+        <li><b>Each hospital on its own</b>: patients go to the nearest eligible hospital; each hospital is resupplied only by its own depot.</li>
         <li><b>Coordinated optimisation</b>: every 4 hours a linear programme (OR-Tools GLOP) assigns expected demand to hospitals with quotas and reservations; supplies are allocated across depots.</li>
         <li><b>Equity-aware optimisation</b>: as coordinated, with demand weighted by zone vulnerability and a penalty on the gap between the best- and worst-served zones.</li>
       </ul>
@@ -70,7 +70,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     id: "metrics", title: "Metrics",
     body: (
       <ul className="list-disc space-y-1 pl-5">
-        <li><b>Unmet demand</b>: synthetic demand units not admitted within the maximum wait of 8 simulated hours. Demand still waiting at the horizon is censored and excluded.</li>
+        <li><b>Patients not admitted</b>: synthetic patients not admitted within the maximum wait of 8 simulated hours. Demand still waiting at the horizon is censored and excluded.</li>
         <li><b>Average wait</b>: arrival to admission in simulated hours, over admitted demand, including ambulance wait and travel.</li>
         <li><b>Overload / shortage hours</b>: facility-hours at or above 90% of effective beds / with any resource below 25% of par.</li>
         <li><b>Recovery time</b>: hours after the last disruption ends until, for 3 consecutive hours, no facility is critical, offline or short; at most two are above safe occupancy; network occupancy is below 85%; no demand goes unmet; and the waiting queue is at most 10. Censored if never reached.</li>
@@ -92,9 +92,9 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
 export default function Docs() {
   return (
     <>
-      <PageHeader title="Documentation" description="How the model works, what each number means, and how to run the research workflow." />
+      <PageHeader title="Help" description="How TWINCARE works, what each number means, and how to use each page." />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr]">
-        <nav aria-label="Documentation sections" className="lg:sticky lg:top-20 lg:self-start">
+        <nav aria-label="Help sections" className="lg:sticky lg:top-20 lg:self-start">
           <ul className="space-y-1 text-[13px]">{SECTIONS.map((s) => <li key={s.id}><a className="text-ink-2 hover:text-accent" href={`#${s.id}`}>{s.title}</a></li>)}</ul>
         </nav>
         <div className="flex max-w-3xl flex-col gap-4">

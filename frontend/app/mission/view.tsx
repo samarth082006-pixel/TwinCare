@@ -150,7 +150,7 @@ function Choose() {
     setBusy(t.key);
     setError(null);
     try {
-      const sc = await api.post<Scenario>("/api/scenarios", { name: `${t.name} mission`, description: t.description, category: t.category, disruption_events: t.disruption_events, simulation_duration: 72 });
+      const sc = await api.post<Scenario>("/api/scenarios", { name: `${t.name} drill`, description: t.description, category: t.category, disruption_events: t.disruption_events, simulation_duration: 72 });
       if (!sc.validation?.valid) throw new Error(sc.validation?.errors[0] || "This emergency could not be set up.");
       await start(sc.id);
     } catch (e) {
@@ -241,7 +241,7 @@ function Choose() {
                 {ready.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </label>
-            <Button variant="primary" disabled={!own || !!busy} pending={busy === "own"} onClick={fromOwn} icon={<ArrowRight className="size-4" />}>Start the mission</Button>
+            <Button variant="primary" disabled={!own || !!busy} pending={busy === "own"} onClick={fromOwn} icon={<ArrowRight className="size-4" />}>Start the drill</Button>
           </div>
         )}
       </div>
@@ -261,7 +261,7 @@ function Running({ id }: { id: string }) {
   useEffect(() => { if (settled) reloadOverview(); }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (res.error && !ex) return <Stage step={1}><div className="mx-auto mt-24 w-full max-w-xl px-6"><ErrorState message={res.error} onRetry={res.reload} /></div></Stage>;
-  if (!ex) return <Stage step={1}><Waiting title="Loading the mission" /></Stage>;
+  if (!ex) return <Stage step={1}><Waiting title="Loading the drill" /></Stage>;
 
   const tested = !!ex.defended_simulation_id && ex.status === "completed";
   const testing = ex.status === "running" && !!ex.chosen_fixes;
@@ -275,9 +275,9 @@ function Running({ id }: { id: string }) {
     return (
       <Stage step={step} back={() => router.push("/mission")}>
         <div className="mx-auto mt-24 w-full max-w-2xl px-6">
-          <Headline className="text-[56px]">The mission stopped.</Headline>
+          <Headline className="text-[56px]">The drill stopped.</Headline>
           <div className="mt-6"><ErrorState message={ex.error || "The run failed."} /></div>
-          <div className="mt-6"><Button variant="primary" href="/mission" icon={<RotateCcw className="size-4" />}>Start a new mission</Button></div>
+          <div className="mt-6"><Button variant="primary" href="/mission" icon={<RotateCcw className="size-4" />}>Start a new drill</Button></div>
         </div>
       </Stage>
     );
@@ -416,7 +416,7 @@ function RedTeam({ ex, onNext }: { ex: Exercise; onNext: () => void }) {
       <div className="mx-auto w-full max-w-4xl flex-1 px-6 pt-20 pb-16">
         <Headline>The network held.</Headline>
         <p className="mt-5 max-w-xl text-[17px] text-ink-2">The Red Team found nothing that went wrong in this emergency. Try a harsher one.</p>
-        <div className="mt-8"><Button variant="primary" href="/mission" icon={<RotateCcw className="size-4" />}>Start a new mission</Button></div>
+        <div className="mt-8"><Button variant="primary" href="/mission" icon={<RotateCcw className="size-4" />}>Start a new drill</Button></div>
       </div>
     );
   }
@@ -629,7 +629,7 @@ function Results({ ex }: { ex: Exercise }) {
 
       {error && <div className="mt-6"><ErrorState message={error} /></div>}
       <div className="mt-12 flex flex-wrap gap-3">
-        <Button variant="primary" href="/mission" icon={<RotateCcw className="size-4" />}>Start another mission</Button>
+        <Button variant="primary" href="/mission" icon={<RotateCcw className="size-4" />}>Start another drill</Button>
         <Button onClick={report} pending={pending} icon={<FileText className="size-4" />}>Create report</Button>
       </div>
     </div>

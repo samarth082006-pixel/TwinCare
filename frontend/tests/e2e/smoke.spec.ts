@@ -10,7 +10,7 @@ for (const path of ["/dashboard", "/mission", "/digital-twin", "/scenarios", "/o
   });
 }
 for (const old of ["/agents", "/adversarial-arena"]) {
-  test(`${old} now leads to the Scenario Laboratory`, async ({ page }) => {
+  test(`${old} now leads to the Emergency Scenarios`, async ({ page }) => {
     await page.goto(old);
     await expect(page).toHaveURL(/\/scenarios$/);
   });
@@ -19,15 +19,15 @@ test("mobile navigation drawer", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("dialog", { name: "Navigation" }).getByRole("link", { name: "Digital Twin" }).click();
-  await expect(page.getByRole("heading", { name: "Digital Twin" })).toBeVisible();
+  await page.getByRole("dialog", { name: "Navigation" }).getByRole("link", { name: "Live City Map" }).click();
+  await expect(page.getByRole("heading", { name: "Live City Map" })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Navigation" })).toHaveCount(0);
 });
 test("evidence pages open from the Evidence menu", async ({ page }) => {
   await page.goto("/dashboard");
   const nav = page.getByRole("navigation", { name: "Primary" });
-  await expect(nav.getByRole("link", { name: "Experiment Studio" })).toHaveCount(0);
-  await nav.getByRole("button", { name: "Evidence" }).click();
-  await page.getByRole("link", { name: /Resilience Reports/ }).click();
+  await expect(nav.getByRole("link", { name: "Compare Plans" })).toHaveCount(0);
+  await nav.getByRole("button", { name: "Results" }).click();
+  await page.getByRole("link", { name: /Reports/ }).click();
   await expect(page).toHaveURL(/\/reports$/);
 });

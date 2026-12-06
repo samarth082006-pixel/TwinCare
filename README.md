@@ -68,19 +68,23 @@ synthetic road graph. To rebuild them after changing node positions, run
 
 ## The research workflow
 
-1. **Scenario Laboratory**: start from a template (Heatwave, Compound Emergency, Operation Blackout and others) or build a compound scenario. Validate it, save it and launch it. Progress streams live over server-sent events.
+1. **Emergency Scenarios**: start from a template (Heatwave, Compound Emergency, Operation Blackout and others) or build a compound scenario. Validate it, save it and launch it. Progress streams live over server-sent events.
 2. **Digital Twin**: a replay simulator for any recorded run. Press play (or space) and the operations clock runs: hospital rings, zone pressure, depot capacity and closed links change on the hour exactly as the engine recorded them, while every ambulance moves along its logged dispatch, transport and return legs (positions between a leg's logged start and end are interpolated). A timeline shows network status, disruption windows and unmet demand; a live feed lists events as they happen. Zoom, pan, search for any entity, and select a hospital, zone, depot or individual ambulance to see its state, destination and history.
-3. **Red / Blue exercise** (in the Scenario Laboratory): run it on a scenario you built, or let the Red Team design an emergency by searching bounded combinations for the most damaging one. The Red Team turns the agents' analysis of the emergency run into a ranked list of problems, each with the number it was measured by. The Blue Team proposes fixes linked to those problems, each bound-checked (out-of-bounds items are rejected, never clipped). You choose which fixes to test; the same emergency re-runs with the same random draws, every problem is re-measured, and both runs replay side by side. Endpoints: `POST /api/exercises`, `POST /api/exercises/red-team`, `POST /api/exercises/{id}/test-fixes`.
+3. **Red / Blue exercise** (in the Emergency Scenarios): run it on a scenario you built, or let the Red Team design an emergency by searching bounded combinations for the most damaging one. The Red Team turns the agents' analysis of the emergency run into a ranked list of problems, each with the number it was measured by. The Blue Team proposes fixes linked to those problems, each bound-checked (out-of-bounds items are rejected, never clipped). You choose which fixes to test; the same emergency re-runs with the same random draws, every problem is re-measured, and both runs replay side by side. Endpoints: `POST /api/exercises`, `POST /api/exercises/red-team`, `POST /api/exercises/{id}/test-fixes`.
 4. **Agents** run behind the scenes (a LangGraph graph of Population, Hospital, Supply Chain, Mobility, Red Team, Blue Team and Scientific Evaluator); their records feed the exercise and reports and are not shown as a separate page.
 5. **Optimisation**: compares three ways of allocating demand: an independent greedy baseline, a coordinated LP (OR-Tools GLOP) and an equity-aware LP. An independent validator checks every solution, and infeasibility is reported when full coverage is required.
-6. **Experiment Studio**: runs paired-seed trials, optionally with ablation conditions. Results include mean, median, SD, 95% t-intervals and Wilcoxon signed-rank tests against the baseline.
-7. **Resilience Reports**: 15-section reports built only from stored records. They can be printed or saved as PDF, exported as CSV or JSON, and they persist across refreshes.
+6. **Compare Plans**: runs paired-seed trials, optionally with ablation conditions. Results include mean, median, SD, 95% t-intervals and Wilcoxon signed-rank tests against the baseline.
+7. **Reports**: 15-section reports built only from stored records. They can be printed or saved as PDF, exported as CSV or JSON, and they persist across refreshes.
 
 See [docs/methodology.md](docs/methodology.md) for the model, [docs/api.md](docs/api.md) for the endpoints and [docs/deployment.md](docs/deployment.md) for Vercel and Render.
 
-## Weather alerts
+## Weather and disaster alerts
 
-The Overview page shows live weather alerts for Bengaluru: heat, heavy rain and strong wind. The forecast comes from Open-Meteo, with MET Norway as a fallback, and no key is needed. Each alert shows its risk over the next 24, 48 or 72 hours, and **Simulate this** turns it into a scenario and opens it in Mission. The thresholds and effects are in `backend/app/services/weather.py`. Alerts are TWINCARE's reading of a forecast, not official IMD warnings.
+The Overview page shows live alerts for Bengaluru:
+- **From the weather forecast** (Open-Meteo, with MET Norway as a fallback): heatwave, heavy rain, strong wind, and flood risk from rain building up over 3 days. These affect the whole city.
+- **From GDACS** (the UN/EU Global Disaster Alert and Coordination System): current tropical cyclones within 2,500 km and floods within 500 km. These have a location, so each one shows its straight-line distance to the nearest hospital, and "See all hospitals" lists the distance to every hospital.
+
+Each alert shows its risk over the next 24, 48 or 72 hours in one plain sentence. **Simulate this** turns it into a scenario and opens it as an Emergency Drill. No key is needed. The thresholds and effects are in `backend/app/services/weather.py`. Alerts are TWINCARE's reading of forecasts and GDACS data, not official IMD warnings.
 
 ## Configuration and secrets
 

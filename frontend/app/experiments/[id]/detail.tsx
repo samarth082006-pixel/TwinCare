@@ -12,11 +12,11 @@ import { useApi } from "@/lib/hooks";
 import type { Experiment } from "@/lib/types";
 
 const SERIES_LABEL: Record<string, { label: string; unit: string }> = {
-  unmet: { label: "Unmet demand per hour", unit: "demand units" },
+  unmet: { label: "Patients not admitted per hour", unit: "patients" },
   occupancy: { label: "Network bed occupancy", unit: "share of usable beds" },
-  overloaded: { label: "Overloaded facilities", unit: "facilities" },
-  waiting: { label: "Waiting demand", unit: "demand units" },
-  short: { label: "Facilities short of supplies", unit: "facilities" },
+  overloaded: { label: "Overloaded hospitals", unit: "facilities" },
+  waiting: { label: "Patients waiting", unit: "patients" },
+  short: { label: "Hospitals short of supplies", unit: "facilities" },
 };
 
 export default function ExperimentDetail() {
@@ -85,8 +85,8 @@ export default function ExperimentDetail() {
 
       {res && (
         <div className="flex flex-col gap-4">
-          <Card title="Compare a metric across conditions" subtitle="Bars show the mean over trials; whiskers show the 95% t-interval."
-            actions={<select aria-label="Metric" className="h-8 rounded-md border border-line-strong bg-surface-2 px-2 text-[13px]" value={m} onChange={(ev) => setM(ev.target.value)}>
+          <Card title="Compare the plans" subtitle="Bars show the average over all runs; the thin lines show the likely range (95%)."
+            actions={<select aria-label="Measure" className="h-8 rounded-md border border-line-strong bg-surface-2 px-2 text-[13px]" value={m} onChange={(ev) => setM(ev.target.value)}>
               {metrics.map((k) => <option key={k} value={k}>{defs[k].label}</option>)}
             </select>}>
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_1fr]">
@@ -127,7 +127,7 @@ export default function ExperimentDetail() {
           </Card>
 
           {Object.keys(res.paired_vs_baseline).length > 0 && (
-            <Card title="Paired differences versus the independent baseline" subtitle="Condition minus baseline on the same seed. Negative is better for metrics where lower is better.">
+            <Card title="Difference each plan made" subtitle="Compared with every hospital acting on its own, on the same random events. A minus sign is better where lower is better.">
               <Table head={["Metric", ...Object.keys(res.paired_vs_baseline).map(label)]} dense>
                 {metrics.map((k) => (
                   <tr key={k}>
@@ -145,12 +145,12 @@ export default function ExperimentDetail() {
                   </tr>
                 ))}
               </Table>
-              {e.trial_count < 6 && <p className="mt-2 text-[12px] text-ink-3">Fewer than 6 trials: no significance tests reported.</p>}
+              {e.trial_count < 6 && <p className="mt-2 text-[12px] text-ink-3">Fewer than 6 runs: too few to say whether a difference is real.</p>}
             </Card>
           )}
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            <Card title="Mean trajectory over trials" actions={<Segmented label="Series" value={series} onChange={setSeries} options={Object.keys(SERIES_LABEL).map((k) => ({ value: k, label: k === "short" ? "shortage" : k }))} />}>
+            <Card title="Average over the emergency" actions={<Segmented label="Series" value={series} onChange={setSeries} options={Object.keys(SERIES_LABEL).map((k) => ({ value: k, label: k === "short" ? "shortage" : k }))} />}>
               <ChartFrame title={SERIES_LABEL[series].label} unit={SERIES_LABEL[series].unit} height={240} legend={legend}>
                 <ResponsiveContainer>
                   <LineChart data={tsData} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
@@ -163,8 +163,8 @@ export default function ExperimentDetail() {
                 </ResponsiveContainer>
               </ChartFrame>
             </Card>
-            <Card title="Unmet demand by zone" subtitle="Mean over trials">
-              <ChartFrame title="Share of zone demand unmet" unit="%" height={240} legend={legend}>
+            <Card title="Patients not admitted, by area" subtitle="Mean over trials">
+              <ChartFrame title="Share of each area's patients not admitted" unit="%" height={240} legend={legend}>
                 <ResponsiveContainer>
                   <BarChart data={zoneData} margin={{ top: 6, right: 8, bottom: 0, left: -12 }} barGap={1}>
                     <CartesianGrid {...gridProps} />
@@ -178,9 +178,9 @@ export default function ExperimentDetail() {
             </Card>
           </div>
 
-          <Card title="Trials" subtitle="Every run is stored with its seed; identical seeds reproduce identical results." bodyClass="p-0">
+          <Card title="Every run" subtitle="Each run is saved with its random-events number; the same number replays the same events." bodyClass="p-0">
             <div className="max-h-96 overflow-y-auto">
-              <Table head={["Trial", "Seed", "Condition", "Unmet", "Mean wait", "Overload h", "Shortage h", "Recovery", "Disparity"]} dense>
+              <Table head={["Run", "Random events", "Plan", "Not admitted", "Average wait", "Hours overloaded", "Hours short of supplies", "Recovery", "Fairness gap"]} dense>
                 {e.trials.map((t) => (
                   <tr key={`${t.trial}-${t.condition}`}>
                     <Td num>{t.trial}</Td><Td num>{t.seed}</Td><Td>{label(t.condition)}</Td>

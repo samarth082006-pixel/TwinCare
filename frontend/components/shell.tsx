@@ -14,19 +14,19 @@ import { cx, StatusBadge } from "./ui";
 
 const PRIMARY = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/mission", label: "Mission", icon: Swords },
-  { href: "/digital-twin", label: "Digital Twin", icon: Network },
-  { href: "/scenarios", label: "Scenario Laboratory", icon: SlidersHorizontal },
+  { href: "/mission", label: "Emergency Drill", icon: Swords },
+  { href: "/digital-twin", label: "Live City Map", icon: Network },
+  { href: "/scenarios", label: "Emergency Scenarios", icon: SlidersHorizontal },
 ];
 /** Supporting evidence: repeated trials, allocation comparisons and the written record. */
 const EVIDENCE = [
-  { href: "/experiments", label: "Experiment Studio", icon: FlaskConical, hint: "Repeat an emergency many times and test the difference" },
-  { href: "/optimisation", label: "Optimisation", icon: Activity, hint: "Compare the three allocation methods at one moment" },
-  { href: "/reports", label: "Resilience Reports", icon: FileText, hint: "Printable records of runs, experiments and missions" },
+  { href: "/experiments", label: "Compare Plans", icon: FlaskConical, hint: "Run an emergency many times and see which response plan works best" },
+  { href: "/optimisation", label: "Patient Routing", icon: Activity, hint: "Plan which hospital each area's patients go to" },
+  { href: "/reports", label: "Reports", icon: FileText, hint: "Printable summaries of drills and comparisons" },
 ];
 const SECONDARY = [
-  { href: "/docs", label: "Documentation", icon: BookOpen },
-  { href: "/settings", label: "System Settings", icon: Settings },
+  { href: "/docs", label: "Help", icon: BookOpen },
+  { href: "/settings", label: "Settings", icon: Settings },
   { href: "/about", label: "About TWINCARE", icon: Info },
 ];
 
@@ -60,7 +60,7 @@ function NavSheet({ onClose }: { onClose: () => void }) {
           <span className="flex items-center gap-2"><Mark /><span className="display text-[20px]">TWINCARE</span></span>
           <button onClick={onClose} aria-label="Close" className="flex size-8 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2"><X className="size-4" /></button>
         </div>
-        {[{ label: null, items: PRIMARY }, { label: "Evidence", items: EVIDENCE }, { label: "More", items: SECONDARY }].map((g) => (
+        {[{ label: null, items: PRIMARY }, { label: "Results", items: EVIDENCE }, { label: "More", items: SECONDARY }].map((g) => (
           <div key={g.label || "main"} className={g.label ? "mt-3 border-t border-line pt-3" : ""}>
             {g.label && <div className="px-3 pb-1 text-[12px] text-ink-3">{g.label}</div>}
             {g.items.map(({ href, label, icon: Icon }) => (
@@ -99,7 +99,7 @@ function EvidenceMenu() {
       <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu"
         className={cx("relative flex h-8 items-center gap-1 rounded-full px-3.5 text-[13.5px] whitespace-nowrap transition-colors", on || open ? "text-ink" : "text-ink-3 hover:text-ink")}>
         {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-full bg-surface-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
-        <span className="relative">Evidence</span>
+        <span className="relative">Results</span>
         <ChevronDown className={cx("relative size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       <AnimatePresence>

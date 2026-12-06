@@ -16,8 +16,8 @@ import { api } from "@/lib/api";
 import type { Experiment, NetworkView, Simulation } from "@/lib/types";
 
 const STATUS: Record<string, { label: string; text: string; ink: string; Icon: typeof CheckCircle2 }> = {
-  normal: { label: "Normal", ink: "text-ok-ink", Icon: CheckCircle2, text: "No facility critical, no shortages and no unmet demand in the last 6 simulated hours." },
-  under_pressure: { label: "Under pressure", ink: "text-warn-ink", Icon: AlertTriangle, text: "Three or more facilities above 90% occupancy, a supply shortage, a waiting queue above 10, or some unmet demand." },
+  normal: { label: "Normal", ink: "text-ok-ink", Icon: CheckCircle2, text: "No hospital critical, no supply shortages, and every patient admitted in the last 6 simulated hours." },
+  under_pressure: { label: "Under pressure", ink: "text-warn-ink", Icon: AlertTriangle, text: "Three or more facilities above 90% occupancy, a supply shortage, a waiting queue above 10, or some patients not admitted." },
   critical: { label: "Critical", ink: "text-crit-ink", Icon: AlertOctagon, text: "Two or more facilities critical or offline, or at least 10% of demand unmet over the last 6 simulated hours." },
   recovering: { label: "Recovering", ink: "text-accent", Icon: CircleDashed, text: "Back within normal thresholds after a period outside them in the previous 6 simulated hours." },
 };
@@ -56,12 +56,12 @@ export default function Dashboard() {
       <PageHeader
         title="Overview"
         description={active
-          ? <>The twin is showing <span className="text-ink">{active.scenario_name}</span> under {STRATEGY_LABEL[active.strategy]?.toLowerCase()}, at hour {ov.view.hour}.</>
+          ? <>Showing <span className="text-ink">{active.scenario_name}</span> with the plan &ldquo;{STRATEGY_LABEL[active.strategy]}&rdquo;, at hour {ov.view.hour}.</>
           : "The synthetic Bengaluru network before any disruption. Launch a scenario to put it under load."}
         actions={
           <>
             <Button href="/scenarios?new=1" icon={<Plus className="size-4" />}>Create scenario</Button>
-            <Button href="/mission" variant="primary" icon={<Play className="size-4" />}>Start a mission</Button>
+            <Button href="/mission" variant="primary" icon={<Play className="size-4" />}>Start a drill</Button>
           </>
         }
       />
@@ -86,7 +86,7 @@ export default function Dashboard() {
             </div>
             <p className="mt-3 text-[13px] leading-relaxed text-ink-2">{st.text}</p>
             <Link href="/mission" className="mt-4 flex h-11 items-center justify-center gap-2 rounded-xl bg-accent text-[14.5px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_84%,white)]">
-              Start a mission <ArrowUpRight className="size-4" aria-hidden />
+              Start a drill <ArrowUpRight className="size-4" aria-hidden />
             </Link>
             <p className="mt-4 flex flex-wrap items-center gap-x-2 border-t border-line pt-3 text-[13px] text-ink-3">
               {running ? <StatusBadge status="running" label={`${ov.running_simulations.length} running`} /> : null}
@@ -95,7 +95,7 @@ export default function Dashboard() {
             </p>
           </div>
           <Link href="/digital-twin" className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.84)] px-3 py-2 text-[13px] whitespace-nowrap text-ink-2 backdrop-blur-md transition-colors hover:text-ink max-md:hidden">
-            Open Digital Twin <ArrowUpRight className="size-3.5" aria-hidden />
+            Open Live City Map <ArrowUpRight className="size-3.5" aria-hidden />
           </Link>
         </div>
 
@@ -110,12 +110,12 @@ export default function Dashboard() {
       </section>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2" title="Emergency demand" subtitle={active ? active.scenario_name : "Baseline synthetic demand. Run a scenario to see a timeline."}
+        <Card className="xl:col-span-2" title="Emergency demand" subtitle={active ? active.scenario_name : "Normal day-to-day demand. Run a scenario to see a timeline."}
           actions={<Segmented label="Demand view" value={demandView} onChange={setDemandView} options={[{ value: "timeline", label: "Timeline" }, { value: "zones", label: "By zone" }]} />}>
           {demandView === "timeline" ? (
-            <ChartFrame title="Arrivals and unmet demand per simulated hour" unit="demand units" height={260}
+            <ChartFrame title="Arrivals and patients not admitted, per simulated hour" unit="patients" height={260}
               legend={[{ label: "Arrivals", color: "var(--s1)" }, { label: "Unmet", color: "var(--s2)" }]}
-              empty={rows.length ? undefined : "No simulation yet. Launch one from the Scenario Laboratory."}>
+              empty={rows.length ? undefined : "No simulation yet. Launch one from the Emergency Scenarios."}>
               <ResponsiveContainer>
                 <AreaChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
                   <defs>
@@ -132,7 +132,7 @@ export default function Dashboard() {
               </ResponsiveContainer>
             </ChartFrame>
           ) : (
-            <ChartFrame title={active ? `Demand rate by zone at hour ${ov.view.hour}` : "Baseline demand rate by zone"} unit="demand units per hour" height={260}>
+            <ChartFrame title={active ? `Demand by area at hour ${ov.view.hour}` : "Normal demand by area"} unit="patients per hour" height={260}>
               <ResponsiveContainer>
                 <BarChart data={zoneData} margin={{ top: 8, right: 8, bottom: 0, left: -12 }} barCategoryGap={6}>
                   <CartesianGrid {...gridProps} />
@@ -148,7 +148,7 @@ export default function Dashboard() {
 
         <Card title="Alerts" subtitle={`${ov.alerts.length} from the ${active ? "active simulation state" : "initial state"}`}>
           {ov.alerts.length === 0 ? (
-            <p className="text-[13px] leading-relaxed text-ink-3">No alerts. Thresholds: occupancy at or above 90%, stock below 25% of par, unmet demand, at least 80% of ambulances busy, closed links.</p>
+            <p className="text-[13px] leading-relaxed text-ink-3">No alerts. Thresholds: occupancy at or above 90%, stock below 25% of par, patients not admitted, at least 80% of ambulances busy, closed links.</p>
           ) : (
             <ul className="-mx-2 flex max-h-[292px] flex-col overflow-y-auto">
               {ov.alerts.map((a, i) => (
@@ -195,7 +195,7 @@ export default function Dashboard() {
         <Card title="Red / Blue exercise" subtitle="Red Team finds the problems, Blue Team proposes fixes"
           actions={<Link href={ov.latest_exercise ? `/mission?exercise=${ov.latest_exercise.id}` : "/mission"} className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Open <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
           {!ov.latest_exercise ? (
-            <p className="text-[13px] text-ink-3">No exercises yet. In the <Link href="/scenarios" className="text-accent hover:underline">Scenario Laboratory</Link>, start one on any scenario or let the Red Team design an emergency.</p>
+            <p className="text-[13px] text-ink-3">No exercises yet. In the <Link href="/scenarios" className="text-accent hover:underline">Emergency Scenarios</Link>, start one on any scenario or let the Red Team design an emergency.</p>
           ) : (() => {
             const x = ov.latest_exercise;
             return (
@@ -243,9 +243,9 @@ export default function Dashboard() {
           )}
         </Card>
         <Card title="Recent experiments" subtitle="Strategies compared over repeated runs"
-          actions={<Link href="/experiments" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Experiment Studio <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
+          actions={<Link href="/experiments" className="flex items-center gap-1 text-[13px] whitespace-nowrap text-ink-2 transition-colors hover:text-ink">Compare Plans <ArrowUpRight className="size-3.5" aria-hidden /></Link>}>
           {!exps.data ? <div className="h-40 animate-pulse rounded-lg bg-surface-2" /> : exps.data.length === 0 ? (
-            <p className="text-[13px] text-ink-3">No experiments yet. Compare strategies over repeated runs in <Link href="/experiments" className="text-accent hover:underline">Experiment Studio</Link>.</p>
+            <p className="text-[13px] text-ink-3">No experiments yet. Compare response plans over repeated runs in <Link href="/experiments" className="text-accent hover:underline">Compare Plans</Link>.</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line">
               {exps.data.slice(0, 6).map((e) => (
@@ -268,7 +268,7 @@ export default function Dashboard() {
       <nav aria-label="Quick actions" className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { href: "/scenarios?new=1", icon: Plus, label: "Create scenario", hint: "Configure a disruption" },
-          { href: "/digital-twin", icon: Network, label: "Open Digital Twin", hint: "Inspect any entity, replay any hour" },
+          { href: "/digital-twin", icon: Network, label: "Open Live City Map", hint: "Inspect any entity, replay any hour" },
           { href: "/experiments", icon: FlaskConical, label: "Compare strategies", hint: `${ov.counts.experiments || 0} experiments so far` },
           { href: ov.latest_report ? `/reports/${ov.latest_report.id}` : "/reports", icon: FileText, label: "Latest report", hint: ov.latest_report ? ov.latest_report.title : "No report yet" },
         ].map((q) => (

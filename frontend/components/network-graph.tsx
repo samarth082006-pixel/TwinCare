@@ -466,8 +466,8 @@ export function GraphLegend({ shade = "pressure" }: { shade?: Shade }) {
       {item(<Glyph><circle cx="11" cy="7" r="3" fill="var(--ink-3)" /></Glyph>, "Zone centre, size = population")}
       {shade === "pressure" ? (
         <>
-          {item(swatch("color-mix(in oklab, var(--warn) 26%, var(--surface-2))"), "Demand above baseline")}
-          {item(swatch("color-mix(in oklab, var(--crit) 34%, var(--surface-2))"), "Unmet demand")}
+          {item(swatch("color-mix(in oklab, var(--warn) 26%, var(--surface-2))"), "Demand above normal")}
+          {item(swatch("color-mix(in oklab, var(--crit) 34%, var(--surface-2))"), "Patients not admitted")}
         </>
       ) : (
         <li className="flex items-center gap-2 whitespace-nowrap">

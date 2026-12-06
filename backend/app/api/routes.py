@@ -618,7 +618,7 @@ def reports_export(report_id: str, format: str = Query("csv", pattern="^(csv|jso
 def weather_alerts(refresh: bool = False):
     """Live weather alerts for Bengaluru with their 24/48/72-hour risk."""
     try:
-        return weather.summary(force=refresh) | {"available": True}
+        return weather.summary(twin.base_network()["hospitals"], force=refresh) | {"available": True}
     except weather.WeatherUnavailable as e:
         # A normal answer, not 503: the frontend treats 5xx as "server waking up" and retries.
         return {"available": False, "message": str(e), "alerts": []}
@@ -628,14 +628,14 @@ def weather_alerts(refresh: bool = False):
 def weather_simulate(alert_id: str):
     """Save a scenario that plays this alert in the simulator. The caller then starts it like any scenario."""
     try:
-        data = weather.summary()
+        data = weather.summary(twin.base_network()["hospitals"])
     except weather.WeatherUnavailable as e:
         raise APIError(503, "weather_unavailable", f"Live weather is not available right now: {e}")
     alert = next((a for a in data["alerts"] if a["id"] == alert_id), None)
     if not alert:
         raise APIError(404, "not_found", "This alert is no longer in the forecast. Refresh and try again.")
-    zones = [z["id"] for z in twin.base_network()["zones"]]
-    body = ScenarioIn(**weather.scenario_for(alert, zones))
+    net = twin.base_network()
+    body = ScenarioIn(**weather.scenario_for(alert, [z["id"] for z in net["zones"]], [h["id"] for h in net["hospitals"]]))
     v, status = _validated(body)
     sc = Scenario(**body.model_dump(), id=simulations.new_id("scn"), status=status, validation=v, origin="weather_alert").model_dump(mode="json")
     return get_repo().put("scenarios", sc)

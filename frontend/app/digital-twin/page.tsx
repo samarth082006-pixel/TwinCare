@@ -111,7 +111,7 @@ export default function DigitalTwin() {
 
   return (
     <div className="relative h-[calc(100dvh-3.5rem)] min-h-[620px] overflow-hidden bg-[var(--map-bg)]">
-      <h1 className="sr-only">Digital Twin</h1>
+      <h1 className="sr-only">Live City Map</h1>
       <ConfirmDialog
         open={confirmReset} title="Reset the digital twin?" confirmLabel="Reset to initial state" danger
         body="The dashboard and twin will show the initial network state again. Stored simulations, experiments and reports are kept."
@@ -288,7 +288,7 @@ function Summary({ v, chosen, busy }: { v: NetworkView; chosen: boolean; busy: n
       <KV rows={[
         ["Usable beds", fmt(v.summary.total_beds, 0)], ["Occupied", fmt(v.summary.occupied_beds, 0)], ["Available", fmt(v.summary.available_beds, 0)],
         ["Ambulances busy", `${busy ?? v.summary.active_ambulances} / ${v.summary.ambulances}`], ["Demand rate", `${fmt(v.summary.demand_rate, 1)} /h`],
-        ["Waiting demand", fmt(v.waiting, 0)], ["Closed links", fmt(v.summary.closed_links, 0)],
+        ["Patients waiting", fmt(v.waiting, 0)], ["Closed links", fmt(v.summary.closed_links, 0)],
         ["Overloaded", v.summary.overloaded_hospitals.join(", ") || "none"], ["Supply shortage", v.summary.short_hospitals.join(", ") || "none"],
       ]} />
       <h3 className="mt-5 mb-2 text-[13px] font-medium text-ink-2">Alerts at this hour</h3>
@@ -343,7 +343,7 @@ function EntityDetail({ view, sel, simId, hour, onPickAmbulance }: { view: Netwo
       <>
         <KV rows={[
           ["Synthetic population", fmt(z.synthetic_population, 0)], ["Vulnerability score", `${z.vulnerability_score.toFixed(2)} (synthetic)`],
-          ["Access priority", z.access_priority.toFixed(2)], ["Baseline demand", `${z.demand_rate.toFixed(2)} /h`],
+          ["Access priority", z.access_priority.toFixed(2)], ["Normal demand", `${z.demand_rate.toFixed(2)} /h`],
           ["Current demand", `${(z.current_demand_rate ?? z.demand_rate).toFixed(2)} /h`], ["Demand multiplier", `×${(z.demand_multiplier ?? 1).toFixed(2)}`],
           ["Arrivals last hour", z.arrivals_last_hour ?? "–"], ["Unmet last hour", z.unmet_last_hour ?? "–"],
         ]} />

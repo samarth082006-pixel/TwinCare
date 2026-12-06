@@ -21,8 +21,8 @@ test("navigate, build a scenario, launch it and replay it in the twin", async ({
   // Navigation
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Scenario Laboratory" }).click();
-  await expect(page.getByRole("heading", { name: "Scenario Laboratory" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Emergency Scenarios" }).click();
+  await expect(page.getByRole("heading", { name: "Emergency Scenarios" })).toBeVisible();
 
   // Scenario creation from a template, with client-side validation on the name
   await page.getByRole("button", { name: "New scenario" }).click();
@@ -43,11 +43,11 @@ test("navigate, build a scenario, launch it and replay it in the twin", async ({
   await page.getByRole("button", { name: "Save and run" }).click();
   await expect(page.getByRole("status").filter({ hasText: `Saved "${scenarioName}"` })).toBeVisible();
   await page.getByRole("button", { name: "Start the run" }).click();
-  await expect(page.getByText(/Finished \(Independent baseline\)/)).toBeVisible({ timeout: 150_000 });
+  await expect(page.getByText(/Finished \(Each hospital on its own\)/)).toBeVisible({ timeout: 150_000 });
 
-  // Replay in the Digital Twin
-  await page.getByRole("link", { name: "Open in Digital Twin" }).click();
-  await expect(page.getByRole("heading", { name: "Digital Twin" })).toBeVisible();
+  // Replay in the Live City Map
+  await page.getByRole("link", { name: "Open in Live City Map" }).click();
+  await expect(page.getByRole("heading", { name: "Live City Map" })).toBeVisible();
   const opt = await page.locator("option", { hasText: scenarioName }).first().getAttribute("value");
   await page.getByLabel("Run shown").selectOption(opt!);
   // the street map loads with every hospital and depot placed on it

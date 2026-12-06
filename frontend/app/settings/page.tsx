@@ -26,7 +26,7 @@ export default function Settings() {
 
   return (
     <>
-      <PageHeader title="System Settings" description="Server status, stored records and the state shown by the digital twin." />
+      <PageHeader title="Settings" description="Whether the server is connected, what is saved, and what the Live City Map is showing." />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card title="Server">
           {healthError ? <ErrorState message={healthError} /> : !health ? <Loading /> : (

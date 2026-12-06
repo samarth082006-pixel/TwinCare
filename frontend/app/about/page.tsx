@@ -21,7 +21,7 @@ export default function About() {
         </Card>
         <Card title="Research questions">
           <ul className="space-y-2 text-[14px] text-ink-2">
-            <li><b className="text-ink">H1</b> Coordinated optimisation reduces unmet demand and recovery time compared with independent operation.</li>
+            <li><b className="text-ink">H1</b> Coordinated optimisation reduces patients not admitted and recovery time compared with independent operation.</li>
             <li><b className="text-ink">H2</b> Equity-aware optimisation reduces access disparity with at most a small loss of efficiency.</li>
             <li><b className="text-ink">H3</b> Compound disruptions cause more harm than the sum of their individual components.</li>
           </ul>

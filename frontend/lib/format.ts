@@ -1,9 +1,9 @@
 export const STRATEGY_LABEL: Record<string, string> = {
-  baseline: "Independent baseline",
-  coordinated: "Coordinated optimisation",
-  equity: "Equity-aware optimisation",
+  baseline: "Each hospital on its own",
+  coordinated: "Coordinated city plan",
+  equity: "City plan, neediest areas first",
   agents_only: "Blue Team fixes only",
-  full_system: "Blue Team fixes with coordination",
+  full_system: "Blue Team fixes with city plan",
 };
 
 // Fixed categorical order (validated on the dark surface). Colour follows the entity.

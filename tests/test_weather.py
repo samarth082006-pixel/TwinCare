@@ -33,7 +33,8 @@ def test_heat_alert_level_peak_and_timing():
 
 
 def test_heavy_rain_uses_24h_total():
-    [a] = weather.find_alerts(rows(wet_from=10, wet_hours=10, wet_mm=7.0), NOW)  # 70 mm
+    a, flood = weather.find_alerts(rows(wet_from=10, wet_hours=10, wet_mm=7.0), NOW)  # 70 mm
+    assert flood["kind"] == "flood" and flood["level"] == "low"  # 70 mm over 3 days
     assert a["kind"] == "rain" and a["level"] == "moderate" and a["peak"] == 70.0
     assert "about 2.0× as long" in weather.risk(a, 24)["text"]  # 1 + 3 x 0.35
 
@@ -73,11 +74,18 @@ def test_api_offline_and_simulate(monkeypatch):
     assert off["available"] is False and off["alerts"] == []
     monkeypatch.setattr(weather, "fetch_forecast", lambda: {"rows": rows(hot_from=2, hot_hours=8), "source": "test", "source_url": ""})
     monkeypatch.setattr(weather, "_now", lambda: NOW)
+    monkeypatch.setattr(weather, "fetch_gdacs", lambda now: weather.parse_gdacs(GDACS, now))
     object.__setattr__(weather.settings, "weather_offline", False)
     try:
         d = c.get("/api/weather?refresh=true").json()
-        [a] = d["alerts"]
+        cyc, a = d["alerts"]  # the high-level cyclone sorts first
+        assert cyc["kind"] == "cyclone" and cyc["hospitals"][0]["km"] < cyc["where"]["km_from_city"] + 20
+        assert a["hospitals"] is None  # city-wide forecast: no single location
         assert set(a["risk"]) == {"24", "48", "72"}
+        sc2 = c.post(f"/api/weather/alerts/{cyc['id']}/simulate").json()
+        assert {e["type"] for e in sc2["disruption_events"]} == {"transport_disruption", "infrastructure_disruption", "demand_surge"}
+        assert sc2["validation"]["valid"]
+        c.delete(f"/api/scenarios/{sc2['id']}")
         sc = c.post(f"/api/weather/alerts/{a['id']}/simulate")
         assert sc.status_code == 201
         body = sc.json()
@@ -87,3 +95,30 @@ def test_api_offline_and_simulate(monkeypatch):
     finally:
         object.__setattr__(weather.settings, "weather_offline", True)
         weather._cache.update(at=0.0, data=None)
+
+
+GDACS = {"features": [
+    {"geometry": {"coordinates": [80.8, 13.2]}, "properties": {"eventtype": "TC", "eventid": 1, "name": "Cyclone TEST", "alertlevel": "Orange",
+     "iscurrent": "true", "severitydata": {"severity": 120, "severityunit": "km/h", "severitytext": "Tropical Storm (maximum wind speed of 120 km/h)"}}},
+    {"geometry": {"coordinates": [140.0, 35.0]}, "properties": {"eventtype": "TC", "eventid": 2, "alertlevel": "Red", "iscurrent": "true"}},
+    {"geometry": {"coordinates": [77.6, 13.0]}, "properties": {"eventtype": "FL", "eventid": 3, "alertlevel": "Green", "iscurrent": "false"}},
+]}
+
+
+def test_distance_is_great_circle():
+    assert round(weather.haversine_km(12.9716, 77.5946, 13.0827, 80.2707)) == 290  # Bengaluru to Chennai, about 290 km
+
+
+def test_gdacs_keeps_only_current_nearby_events():
+    [c] = weather.parse_gdacs(GDACS, NOW)  # Japan is too far; the flood has ended
+    assert c["kind"] == "cyclone" and 340 < c["where"]["km_from_city"] < 360
+    assert c["level"] == "severe"  # within 800 km (high), raised one step by the orange alert
+    r = weather.risk(c, 24, beds_total=1000)
+    assert "If it reaches the city" in r["text"] and "350 hospital beds" in r["text"]
+
+
+def test_hospital_distances_nearest_first():
+    [c] = weather.parse_gdacs(GDACS, NOW)
+    hs = [{"id": "A", "name": "Far", "latitude": 12.8, "longitude": 77.4}, {"id": "B", "name": "Near", "latitude": 13.0, "longitude": 77.7}]
+    d = weather.distances(c, hs)
+    assert [h["id"] for h in d] == ["B", "A"] and d[0]["km"] < d[1]["km"]

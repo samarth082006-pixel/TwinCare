@@ -220,7 +220,7 @@ export const Timeline = memo(function Timeline({ clock, pb, legend = true }: { c
         {Array.from({ length: Math.floor(D / 12) + 1 }, (_, i) => i * 12).map((t) => <span key={t} className="num">{t}h</span>)}
       </div>
       {legend && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-3">
-        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in oklab, var(--crit) 35%, transparent)" }} />Unmet demand per hour (peak {maxU})</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in oklab, var(--crit) 35%, transparent)" }} />Patients not admitted per hour (peak {maxU})</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in oklab, var(--warn) 18%, transparent)" }} />Disruption window</span>
         {(["normal", "under_pressure", "critical", "recovering"] as const).map((s) => (
           <span key={s} className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: STATUS_BAND[s] }} />{s.replace("_", " ")}</span>

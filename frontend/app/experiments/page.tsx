@@ -12,9 +12,9 @@ import type { Experiment, Scenario } from "@/lib/types";
 
 const STRATS = ["baseline", "coordinated", "equity"] as const;
 const HYP = [
-  { key: "H1", text: "Coordinated optimisation reduces unmet demand and recovery time compared with the independent baseline." },
-  { key: "H2", text: "Equity-aware optimisation reduces access disparity, with at most a small loss of overall efficiency." },
-  { key: "H3", text: "Compound disruptions cause more harm than the sum of their components (tested by Red Team exercises in the Scenario Laboratory)." },
+  { key: "H1", text: "Does a coordinated city plan leave fewer patients without a bed, and help the city recover faster, than hospitals acting on their own?" },
+  { key: "H2", text: "Does putting the neediest areas first make care fairer between areas, without making things much worse overall?" },
+  { key: "H3", text: "Do several problems at once cause more harm than each one alone? (Tested by Red Team exercises in Emergency Scenarios.)" },
 ];
 
 export default function Experiments() {
@@ -56,7 +56,7 @@ export default function Experiments() {
 
   return (
     <>
-      <PageHeader title="Experiment Studio" description="Repeat a scenario over paired random seeds and compare strategies with descriptive statistics, confidence intervals and paired tests." />
+      <PageHeader title="Compare Plans" description="Run the same emergency many times, each with different random events, and see which response plan does best on average." />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[440px_1fr]">
         <Card title="New experiment">
           {scenarios.data && valid.length === 0 ? (
@@ -64,26 +64,26 @@ export default function Experiments() {
           ) : (
             <div className="flex flex-col gap-4">
               <Field label="Name" htmlFor="ex-name" hint="Optional. A name is generated from the scenario otherwise.">
-                <input id="ex-name" className={inputCls} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={sc ? `${sc.name}: strategy comparison` : ""} />
+                <input id="ex-name" className={inputCls} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={sc ? `${sc.name}: plan comparison` : ""} />
               </Field>
               <Field label="Scenario" htmlFor="ex-sc">
                 <select id="ex-sc" className={inputCls} value={scenarioId} onChange={(e) => { setScenarioId(e.target.value); setDuration(null); }}>
                   {valid.map((s) => <option key={s.id} value={s.id}>{s.origin === "red_team" ? "[Red Team] " : ""}{s.name}</option>)}
                 </select>
               </Field>
-              <Field label="Strategies">
+              <Field label="Response plans to compare">
                 <div className="flex flex-col gap-2">
                   {STRATS.map((s) => <Toggle key={s} checked={strategies.includes(s)} label={STRATEGY_LABEL[s]} onChange={(v) => setStrategies((cur) => (v ? STRATS.filter((x) => cur.includes(x) || x === s) : cur.filter((x) => x !== s)))} />)}
                 </div>
               </Field>
-              <Toggle checked={ablation} onChange={setAblation} label="Also test the Blue Team fixes, alone and combined with coordination" />
-              {ablation && <p className="-mt-2 text-[12px] text-ink-3">Uses the Blue Team fixes from a Red / Blue exercise on this scenario. Run one in the Scenario Laboratory first.</p>}
+              <Toggle checked={ablation} onChange={setAblation} label="Also test the Blue Team fixes, alone and together with the city plan" />
+              {ablation && <p className="-mt-2 text-[12px] text-ink-3">Uses the Blue Team fixes from a Red / Blue exercise on this scenario. Run one in the Emergency Scenarios first.</p>}
               <div className="grid grid-cols-3 gap-3">
-                <Field label="Trials" htmlFor="ex-n" hint="1–30; ≥ 6 for tests"><input id="ex-n" type="number" min={1} max={30} className={inputCls} value={trials} onChange={(e) => setTrials(Math.max(1, Math.min(30, +e.target.value || 1)))} /></Field>
-                <Field label="First seed" htmlFor="ex-seed"><input id="ex-seed" type="number" min={0} className={inputCls} value={seed} onChange={(e) => setSeed(Math.max(0, +e.target.value || 0))} /></Field>
+                <Field label="Runs per plan" htmlFor="ex-n" hint="1–30; 6 or more to tell if a difference is real"><input id="ex-n" type="number" min={1} max={30} className={inputCls} value={trials} onChange={(e) => setTrials(Math.max(1, Math.min(30, +e.target.value || 1)))} /></Field>
+                <Field label="Random events no." htmlFor="ex-seed" hint="Same number, same events"><input id="ex-seed" type="number" min={0} className={inputCls} value={seed} onChange={(e) => setSeed(Math.max(0, +e.target.value || 0))} /></Field>
                 <Field label="Hours" htmlFor="ex-h"><input id="ex-h" type="number" min={12} max={168} className={inputCls} value={duration} onChange={(e) => setDuration(Math.max(12, Math.min(168, +e.target.value || 12)))} /></Field>
               </div>
-              <Field label="Hypotheses evaluated">
+              <Field label="Questions to answer">
                 <div className="flex flex-col gap-2">
                   {HYP.map((h) => (
                     <label key={h.key} className="flex items-start gap-2 text-[13px] text-ink-2">
@@ -93,7 +93,7 @@ export default function Experiments() {
                   ))}
                 </div>
               </Field>
-              <p className="text-[12px] text-ink-3">{runs} simulation runs. Trial k uses seed {seed} + k − 1 for every condition (paired design).</p>
+              <p className="text-[12px] text-ink-3">{runs} simulation runs in total. Every plan faces exactly the same random events, so the comparison is fair.</p>
               <Button variant="primary" icon={<FlaskConical className="size-4" />} pending={pending} disabled={!scenarioId || strategies.length === 0} onClick={start}>Run experiment</Button>
               {error && <ErrorState message={error} />}
             </div>
@@ -102,9 +102,9 @@ export default function Experiments() {
 
         <Card title="Experiments" bodyClass="p-0">
           {list.error ? <div className="p-4"><ErrorState message={list.error} onRetry={list.reload} /></div> : !list.data ? <div className="px-4"><Loading /></div> : list.data.length === 0 ? (
-            <div className="p-4"><Empty title="No experiments yet">Configure one on the left. Results include means, medians, standard deviations, 95% intervals and paired comparisons against the baseline.</Empty></div>
+            <div className="p-4"><Empty title="No experiments yet">Set one up on the left. You will see which plan did best on average, and how sure that result is, compared with the baseline.</Empty></div>
           ) : (
-            <Table head={["Experiment", "Scenario", "Conditions", "Trials", "Status", "Created"]}>
+            <Table head={["Experiment", "Emergency", "Plans compared", "Runs per plan", "Status", "Created"]}>
               {list.data.map((e) => (
                 <tr key={e.id} className="hover:bg-surface-2/50">
                   <Td><Link href={`/experiments/${e.id}`} className="font-medium text-ink hover:text-accent">{e.name}</Link></Td>
