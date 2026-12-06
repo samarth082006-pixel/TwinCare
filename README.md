@@ -2,6 +2,10 @@
 
 **Healthcare Infrastructure Digital Twin and AI-Powered Resilience Intelligence Platform.** A research prototype for the I-SHC hackathon.
 
+**Live app:** https://twincare-samarth25.vercel.app · **API:** https://twincare-api.onrender.com/docs
+
+> The API runs on a free plan that sleeps when idle, so the first visit can take up to a minute to wake it.
+
 TWINCARE models a synthetic healthcare network laid over real Bengaluru neighbourhoods: 8 hospitals, 15 population zones, 20 ambulances and 2 supply depots. You can stress the network with configurable disruptions, watch failures propagate, have seven agents analyse the result, and compare coordination strategies over paired random seeds. Results come with descriptive statistics, confidence intervals and paired tests.
 
 > All data is synthetic. Hospital names, capacities and populations describe no real facility; only the neighbourhood locations are real. TWINCARE is not a clinical or operational decision system and is not clinically validated. No environmental or cost benefit is claimed, because neither is modelled. Every number shown in the UI comes from the simulation engine or the optimiser. Language models never generate numbers, cascades or actions.
