@@ -71,6 +71,11 @@ body {
   color: var(--ink);
 }
 
+/* Polish: one focus ring everywhere, selection in the accent, quiet scrollbars. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: color-mix(in oklab, var(--accent) 35%, transparent); color: var(--ink); }
+* { scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
+
 body {
   font-family: var(--font-archivo), system-ui, sans-serif;
   font-size: 14px;
@@ -179,6 +184,10 @@ text.map-hit:hover tspan:first-child { text-decoration: underline; text-underlin
 .tw-tag > span { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font: 400 11px/1.35 var(--font-archivo), system-ui, sans-serif; font-variant-numeric: tabular-nums; font-stretch: 88%; }
 .tw-tag i { width: 7px; height: 7px; border-radius: 999px; display: inline-block; }
 .tw-pulse { position: absolute; left: 0; top: 0; width: 40px; height: 40px; border-radius: 999px; background: rgb(229 72 77 / 0.45); animation: tw-pulse 1.6s ease-out infinite; pointer-events: none; }
+.tw-glow { position: absolute; left: -14px; top: -14px; width: 68px; height: 68px; border-radius: 999px; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in oklab, var(--g) 70%, transparent) 0%, transparent 68%); animation: tw-breathe 3.2s ease-in-out infinite; }
+@keyframes tw-breathe { 0%, 100% { opacity: 0.55; transform: scale(0.94); } 50% { opacity: 0.9; transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .tw-glow { animation: none; opacity: 0.7; } }
 @keyframes tw-pulse { from { transform: scale(0.9); opacity: 0.9; } to { transform: scale(2.2); opacity: 0; } }
 .tw-depot .tw-tag { font-size: 11.5px; left: 50%; top: calc(100% + 3px); transform: translateX(-50%); align-items: center; }
 .maplibregl-ctrl-group { border-radius: 10px !important; overflow: hidden; background: var(--surface) !important; box-shadow: var(--shadow-float) !important; }

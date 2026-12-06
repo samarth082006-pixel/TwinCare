@@ -1,26 +1,20 @@
 "use client";
 
-import { AlertOctagon, AlertTriangle, ArrowUpRight, ChevronDown, CheckCircle2, CircleDashed, FileText, FlaskConical, Network, Play, Plus } from "lucide-react";
+import { AlertOctagon, AlertTriangle, ArrowUpRight, ChevronDown, FileText, FlaskConical, Network, Plus } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/charts";
-import { DEFAULT_FILTERS, OccupancyRing, STATUS_INK, shortName } from "@/components/network-graph";
-import { TwinMap } from "@/components/twin-map";
+import { OccupancyRing, STATUS_INK, shortName } from "@/components/network-graph";
+import { HomeHero } from "@/components/home-hero";
 import { WeatherAlerts } from "@/components/weather-alerts";
 import { Card, cx, ErrorState, Loading, PageHeader, Segmented, StatusBadge } from "@/components/ui";
 import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useTwin } from "@/lib/twin-context";
 import { api } from "@/lib/api";
-import type { Experiment, NetworkView, Simulation } from "@/lib/types";
-
-const STATUS: Record<string, { label: string; text: string; ink: string; Icon: typeof CheckCircle2 }> = {
-  normal: { label: "Normal", ink: "text-ok-ink", Icon: CheckCircle2, text: "No hospital critical, no supply shortages, and every patient admitted in the last 6 simulated hours." },
-  under_pressure: { label: "Under pressure", ink: "text-warn-ink", Icon: AlertTriangle, text: "Three or more facilities above 90% occupancy, a supply shortage, a waiting queue above 10, or some patients not admitted." },
-  critical: { label: "Critical", ink: "text-crit-ink", Icon: AlertOctagon, text: "Two or more facilities critical or offline, or at least 10% of demand unmet over the last 6 simulated hours." },
-  recovering: { label: "Recovering", ink: "text-accent", Icon: CircleDashed, text: "Back within normal thresholds after a period outside them in the previous 6 simulated hours." },
-};
+import type { Experiment, Simulation } from "@/lib/types";
 
 function Figure({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "warn" | "crit" }) {
   return (
@@ -32,14 +26,18 @@ function Figure({ label, value, hint, tone }: { label: string; value: React.Reac
   );
 }
 
+function Rise({ delay, children }: { delay: number; children: React.ReactNode }) {
+  const reduce = useReducedMotion();
+  if (reduce) return <>{children}</>;
+  return <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay, ease: [0.2, 0, 0, 1] }}>{children}</motion.div>;
+}
+
 export default function Dashboard() {
   const { overview: ov, overviewError, reloadOverview } = useTwin();
   const [demandView, setDemandView] = useState<"timeline" | "zones">("timeline");
   const [details, setDetails] = useState(false);
-  const simId = ov?.view.simulation_id;
   const sims = useApi<Simulation[]>("/api/simulations?limit=8", 8000);
   const exps = useApi<Experiment[]>("/api/experiments?limit=6", 8000);
-  const map = useApi<NetworkView>(ov ? (simId ? `/api/network?simulation_id=${simId}&hour=${ov.view.hour}` : "/api/network?view=initial") : null);
 
   if (overviewError && !ov) return <><PageHeader title="Home" /><ErrorState message={overviewError} onRetry={reloadOverview} /></>;
   if (!ov) return <><PageHeader title="Home" /><Loading label="Loading the city" /></>;
@@ -47,7 +45,6 @@ export default function Dashboard() {
   const s = ov.summary;
   const rows = ov.series?.rows || [];
   const active = ov.active_simulation;
-  const st = STATUS[s.network_status] || STATUS.normal;
   const hospitals = [...ov.hospitals].sort((a, b) => (b.occupancy_ratio || 0) - (a.occupancy_ratio || 0));
   const zoneData = [...ov.zones].sort((a, b) => (b.current_demand_rate ?? b.demand_rate) - (a.current_demand_rate ?? a.demand_rate)).map((z) => ({ name: z.name, rate: +(z.current_demand_rate ?? z.demand_rate).toFixed(2) }));
 
@@ -55,42 +52,15 @@ export default function Dashboard() {
     <>
       <PageHeader title="Home" description="How Bengaluru's hospitals are doing, what weather or disasters are coming, and what you can do next." />
 
-      {/* The city's state in one line, with the three numbers that matter most */}
-      <section aria-label="City status" className="mb-4 flex flex-wrap items-center gap-x-10 gap-y-4 rounded-2xl border border-line bg-surface px-6 py-5">
-        <div className="min-w-0 flex-1 basis-80">
-          <div className={cx("display flex items-center gap-3 text-[40px]", st.ink)}>
-            <st.Icon className="size-8 shrink-0" strokeWidth={2.25} aria-hidden />
-            <span>{st.label}</span>
-          </div>
-          <p className="mt-1 text-[15px] text-ink-2">{st.text}</p>
-          <p className="mt-1 text-[13px] text-ink-3">{active ? <>From the drill &ldquo;{active.scenario_name}&rdquo;, at hour {ov.view.hour}.</> : "A normal day, before any emergency."}</p>
-        </div>
-        <dl className="flex flex-wrap gap-x-10 gap-y-3">
-          <div><dt className="text-[13px] text-ink-3">Beds free</dt><dd className="display num text-[30px] text-ink">{fmt(s.available_beds, 0)}<span className="text-[15px] text-ink-3"> of {fmt(s.total_beds, 0)}</span></dd></div>
-          <div><dt className="text-[13px] text-ink-3">Ambulances free</dt><dd className="display num text-[30px] text-ink">{s.available_ambulances}<span className="text-[15px] text-ink-3"> of {s.ambulances}</span></dd></div>
-          <div><dt className="text-[13px] text-ink-3">{active ? "Not admitted, whole drill" : "Patients not admitted"}</dt><dd className="display num text-[30px] text-ink">{active?.metrics ? fmt(active.metrics.unmet_demand, 0) : "0"}</dd></div>
-        </dl>
-      </section>
+      <HomeHero ov={ov} />
 
-      {/* Map preview: the same live map as the City Map page, smaller */}
-      <section aria-label="City map preview" className="relative mb-4 overflow-hidden rounded-2xl border border-line bg-[var(--map-bg)]">
-        <div className="relative h-[400px] max-md:h-[300px]">
-          {map.data ? <TwinMap view={map.data} filters={DEFAULT_FILTERS} compact className="absolute! inset-0 h-full w-full" />
-            : map.error ? <div className="p-4"><ErrorState message={map.error} onRetry={map.reload} /></div>
-            : <div className="h-full animate-pulse bg-surface-2" />}
-        </div>
-        <Link href="/digital-twin" className="absolute top-4 right-4 flex items-center gap-1.5 rounded-lg border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.84)] px-3 py-2 text-[13.5px] text-ink backdrop-blur-md transition-colors hover:text-accent">
-          Open City Map <ArrowUpRight className="size-3.5" aria-hidden />
-        </Link>
-      </section>
-
-      <WeatherAlerts />
+      <Rise delay={0.15}><WeatherAlerts /></Rise>
 
       {/* What to do next: three big choices */}
-      <nav aria-label="What to do next" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <Rise delay={0.25}><nav aria-label="What to do next" className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {[
-          { href: "/mission", icon: Play, label: "Run an emergency drill", hint: "Pick an emergency and watch how the hospitals cope", primary: true },
-          { href: "/digital-twin", icon: Network, label: "See the city map", hint: "Hospitals, ambulances and supplies, hour by hour" },
+          { href: "/digital-twin", icon: Network, label: "See the city map", hint: "Hospitals, ambulances and supplies, hour by hour", primary: false },
+          { href: "/scenarios?new=1", icon: Plus, label: "Build your own emergency", hint: "Choose what goes wrong, where and for how long", primary: false },
           { href: ov.latest_report ? `/reports/${ov.latest_report.id}` : "/reports", icon: FileText, label: "View results", hint: ov.latest_report ? `Latest: ${ov.latest_report.title}` : "Reports from drills and comparisons" },
         ].map((q) => (
           <Link key={q.label} href={q.href}
@@ -104,7 +74,7 @@ export default function Dashboard() {
             <ArrowUpRight className="size-5 shrink-0 opacity-60" aria-hidden />
           </Link>
         ))}
-      </nav>
+      </nav></Rise>
 
       <div className="mt-6 border-t border-line pt-4">
         <button type="button" onClick={() => setDetails((d) => !d)} aria-expanded={details}

@@ -27,24 +27,24 @@ export function Card({ title, subtitle, actions, children, className, bodyClass,
   title?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClass?: string; id?: string;
 }) {
   return (
-    <section id={id} className={cx("rounded-xl border border-line bg-surface", className)}>
+    <section id={id} className={cx("rounded-2xl border border-line bg-[linear-gradient(180deg,color-mix(in_oklab,var(--surface)_100%,white_2.5%),var(--surface)_120px)] shadow-[inset_0_1px_0_rgb(255_255_255/0.04),0_1px_2px_rgb(0_0_0/0.25)]", className)}>
       {(title || actions) && (
-        <div className="flex items-start justify-between gap-3 px-5 pt-4">
+        <div className="flex items-start justify-between gap-3 px-6 pt-5">
           <div className="min-w-0">
-            {title && <h2 className="text-[15px] leading-6 font-semibold text-ink">{title}</h2>}
+            {title && <h2 className="text-[16px] leading-6 font-semibold tracking-[-0.005em] text-ink">{title}</h2>}
             {subtitle && <p className="mt-0.5 text-[13px] leading-snug text-ink-3">{subtitle}</p>}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
         </div>
       )}
-      <div className={cx(title || actions ? "px-5 pt-4 pb-5" : "p-5", bodyClass)}>{children}</div>
+      <div className={cx(title || actions ? "px-6 pt-4 pb-6" : "p-6", bodyClass)}>{children}</div>
     </section>
   );
 }
 
 export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "crit" | "warn" | "ok" }) {
   return (
-    <div className="rounded-xl border border-line bg-surface px-4 py-3.5">
+    <div className="rounded-2xl border border-line bg-surface px-4 py-3.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]">
       <div className="text-[12.5px] text-ink-3">{label}</div>
       <div className={cx("num mt-1 text-[22px] leading-7", tone === "crit" ? "text-crit-ink" : tone === "warn" ? "text-warn-ink" : "text-ink")}>{value}</div>
       {hint && <div className="mt-0.5 text-[12px] text-ink-3">{hint}</div>}

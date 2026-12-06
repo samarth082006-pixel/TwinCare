@@ -200,7 +200,9 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
         const r = 15, C = 2 * Math.PI * r;
         const ring = `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="${r}" fill="#fff" stroke="#e2e8f0" stroke-width="4"/><circle cx="20" cy="20" r="${r}" fill="none" stroke="${col}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(occ * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 20 20)"/><path d="M17.5 12h5v5.5H28v5h-5.5V28h-5v-5.5H12v-5h5.5z" fill="${h.operational_status === "operational" ? "#dc2626" : col}"/></svg>`;
         const crit = h.operational_status === "critical" || h.operational_status === "offline";
-        place(h.id, [h.longitude, h.latitude], `${crit ? '<span class="tw-pulse"></span>' : ""}${ring}${compact ? "" : `<span class="tw-tag"><b class="tw-full">${esc(h.name)}</b><b class="tw-short">${esc(shortName(h.name))}</b><span><i style="background:${col}"></i>${Math.round(occ * 100)}% · ${h.occupied_beds}/${beds} beds${h.operational_status !== "operational" ? ` · ${h.operational_status}` : ""}</span></span>`}`,
+        // A soft glow under busy hospitals: amber when nearly full, red when critical or offline.
+        const glow = crit ? "#f2545b" : occ >= 0.9 ? "#f2884a" : occ >= 0.75 ? "#f0b13c" : null;
+        place(h.id, [h.longitude, h.latitude], `${glow ? `<span class="tw-glow" style="--g:${glow}"></span>` : ""}${crit ? '<span class="tw-pulse"></span>' : ""}${ring}${compact ? "" : `<span class="tw-tag"><b class="tw-full">${esc(h.name)}</b><b class="tw-short">${esc(shortName(h.name))}</b><span><i style="background:${col}"></i>${Math.round(occ * 100)}% · ${h.occupied_beds}/${beds} beds${h.operational_status !== "operational" ? ` · ${h.operational_status}` : ""}</span></span>`}`,
           `${h.name}, ${Math.round(occ * 100)}% occupied, ${h.operational_status}`, "hospital", show, h.operational_status !== "operational");
       }
       for (const d of view.depots) {
