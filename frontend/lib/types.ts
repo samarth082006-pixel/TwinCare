@@ -76,6 +76,7 @@ export type Overview = {
 
 export type DisruptionEvent = {
   type: string; targets: string[]; severity: number; demand_multiplier: number | null; start_hour: number; duration_hours: number;
+  casualties?: number | null;
 };
 
 export type Scenario = {

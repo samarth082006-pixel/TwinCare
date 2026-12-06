@@ -183,7 +183,9 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
   };
 
   const update = (i: number, patch: Partial<DisruptionEvent>) => setD((x) => ({ ...x, disruption_events: x.disruption_events.map((e, k) => (k === i ? { ...e, ...patch } : e)) }));
-  const addEvent = (type: string) => setD((x) => ({ ...x, disruption_events: [...x.disruption_events, { type, targets: [], severity: 0.5, demand_multiplier: MULT_TYPES.has(type) ? 1.6 : null, start_hour: 6, duration_hours: 24 }] }));
+  const addEvent = (type: string) => setD((x) => ({ ...x, disruption_events: [...x.disruption_events, type === "mass_casualty"
+    ? { type, targets: [], severity: 0.35, demand_multiplier: null, casualties: 40, start_hour: 18, duration_hours: 2 }
+    : { type, targets: [], severity: 0.5, demand_multiplier: MULT_TYPES.has(type) ? 1.6 : null, start_hour: 6, duration_hours: 24 }] }));
 
   // Local checks give immediate feedback; the server is the authority (validated on Review).
   const localErrors = useMemo(() => {
@@ -300,18 +302,24 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
                       })}
                     </div>
                   </Field>
-                  <div className="grid grid-cols-3 gap-3 lg:w-[420px]">
+                  <div className={cx("grid gap-3", e.type === "mass_casualty" ? "grid-cols-2 lg:w-[460px]" : "grid-cols-3 lg:w-[420px]")}>
+                    {e.type === "mass_casualty" && (
+                      <Field label="Number injured" hint="5 – 200">
+                        <input type="number" step={1} min={5} max={200} className={inputCls} value={e.casualties ?? 40} onChange={(ev) => update(i, { casualties: Math.max(5, Math.min(200, Math.round(+ev.target.value || 5))) })} />
+                      </Field>
+                    )}
                     {MULT_TYPES.has(e.type) ? (
                       <Field label="Demand multiplier" hint="1.0 – 4.0">
                         <input type="number" step={0.1} min={1} max={4} className={inputCls} value={e.demand_multiplier ?? 1.5} onChange={(ev) => update(i, { demand_multiplier: Math.max(1, Math.min(4, +ev.target.value || 1)) })} />
                       </Field>
                     ) : (
-                      <Field label={`Severity: ${Math.round(e.severity * 100)}%`} hint={e.type === "transport_disruption" ? "≥ 90% closes links" : "fraction removed"}>
+                      <Field label={e.type === "mass_casualty" ? `Needing ICU: ${Math.round(e.severity * 100)}%` : `Severity: ${Math.round(e.severity * 100)}%`}
+                        hint={e.type === "mass_casualty" ? "share of the injured" : e.type === "transport_disruption" ? "≥ 90% closes links" : "fraction removed"}>
                         <input type="range" min={0.05} max={1} step={0.05} value={e.severity} onChange={(ev) => update(i, { severity: +ev.target.value })} className="h-9 accent-[var(--accent)]" aria-label="Severity" />
                       </Field>
                     )}
                     <Field label="Start (hour)"><input type="number" min={0} className={inputCls} value={e.start_hour} onChange={(ev) => update(i, { start_hour: Math.max(0, +ev.target.value || 0) })} /></Field>
-                    <Field label="Duration (h)"><input type="number" min={1} className={inputCls} value={e.duration_hours} onChange={(ev) => update(i, { duration_hours: Math.max(1, +ev.target.value || 1) })} /></Field>
+                    <Field label={e.type === "mass_casualty" ? "Over (hours)" : "Duration (h)"}><input type="number" min={1} className={inputCls} value={e.duration_hours} onChange={(ev) => update(i, { duration_hours: Math.max(1, +ev.target.value || 1) })} /></Field>
                   </div>
                 </div>
               </div>
@@ -336,7 +344,7 @@ function Builder({ initial, templates, types, net, onCancel, onSaved }: {
             <ul className="mt-2 space-y-1">
               {d.disruption_events.map((e, i) => (
                 <li key={i} className="text-ink-2">
-                  <span className="text-ink">{label(types, e.type)}</span> on {e.targets.map((t) => nameOf(net, t)).join(", ") || "—"}, {MULT_TYPES.has(e.type) ? `×${e.demand_multiplier}` : `severity ${Math.round(e.severity * 100)}%`}, hours {e.start_hour}–{e.start_hour + e.duration_hours}
+                  <span className="text-ink">{label(types, e.type)}</span> on {e.targets.map((t) => nameOf(net, t)).join(", ") || "—"}, {e.type === "mass_casualty" ? `${e.casualties ?? 40} injured, ${Math.round(e.severity * 100)}% needing ICU` : MULT_TYPES.has(e.type) ? `×${e.demand_multiplier}` : `severity ${Math.round(e.severity * 100)}%`}, hours {e.start_hour}–{e.start_hour + e.duration_hours}
                 </li>
               ))}
             </ul>
@@ -367,7 +375,7 @@ function nameOf(net: NetworkView, id: string) {
 function toBody(d: Draft) {
   return {
     name: d.name.trim(), description: d.description, category: d.category, simulation_duration: d.simulation_duration, random_seed: d.random_seed,
-    disruption_events: d.disruption_events.map((e) => ({ ...e, demand_multiplier: MULT_TYPES.has(e.type) ? e.demand_multiplier : null })),
+    disruption_events: d.disruption_events.map((e) => ({ ...e, demand_multiplier: MULT_TYPES.has(e.type) ? e.demand_multiplier : null, casualties: e.type === "mass_casualty" ? (e.casualties ?? 40) : null })),
   };
 }
 

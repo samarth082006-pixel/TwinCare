@@ -167,6 +167,15 @@ def zone_multiplier(zone: dict[str, Any], t: float, events: list[dict[str, Any]]
     return m
 
 
+def accident_rate(zid: str, t: float, events: list[dict[str, Any]]) -> float:
+    """Extra arrivals per hour from a major accident in this zone, while casualties are arriving."""
+    r = 0.0
+    for ev in events:
+        if ev["type"] == "mass_casualty" and ev.get("casualties") and zid in ev["targets"] and ev["start_hour"] <= t < ev["start_hour"] + ev["duration_hours"]:
+            r += ev["casualties"] / ev["duration_hours"]
+    return r
+
+
 def generate_demand(network: dict[str, Any], events: list[dict[str, Any]], duration: float, seed: int) -> list[Patient]:
     """Thinned non-homogeneous Poisson arrivals per zone. Independent of strategy."""
     patients: list[Patient] = []
@@ -186,6 +195,25 @@ def generate_demand(network: dict[str, Any], events: list[dict[str, Any]], durat
             los = max(2.0, rng.exponential(URGENCY_LOS_H[u - 1]))
             if accept <= lam / lam_max:
                 patients.append(Patient(0, z["id"], int(u), float(t), bool(tr), float(los), z["vulnerability_score"]))
+    # Major accidents: a fixed number of injured from one zone, spread over the event window.
+    # Drawn from their own seeded stream, so they are identical for every strategy and do not
+    # disturb the ordinary arrivals above. Severity is the share needing ICU (class 1); the rest
+    # are class 2. Ambulance need and length of stay follow the class, like any other patient.
+    vuln = {z["id"]: z["vulnerability_score"] for z in network["zones"]}
+    for k, ev in enumerate(events):
+        if ev["type"] != "mass_casualty" or not ev.get("casualties"):
+            continue
+        rng = np.random.default_rng([seed, 2, k])
+        start, end = ev["start_hour"], min(ev["start_hour"] + ev["duration_hours"], duration)
+        if end <= start:
+            continue
+        zid = ev["targets"][0]
+        for _ in range(int(ev["casualties"])):
+            t = float(rng.uniform(start, end))
+            u = 1 if rng.random() < ev["severity"] else 2
+            tr = bool(rng.random() < TRANSPORT_PROB[u - 1])
+            los = max(2.0, float(rng.exponential(URGENCY_LOS_H[u - 1])))
+            patients.append(Patient(0, zid, u, t, tr, los, vuln.get(zid, 0.0)))
     patients.sort(key=lambda p: (p.arrival, p.zone))
     for n, p in enumerate(patients):
         p.id = n + 1
@@ -306,9 +334,11 @@ class Simulation:
             "heatwave": "Heatwave raises demand", "demand_surge": "Demand surge",
             "workforce_shortage": "Staff absence", "supply_disruption": "Depot distribution reduced",
             "transport_disruption": "Route disruption", "infrastructure_disruption": "Hospital capacity reduction",
+            "mass_casualty": "Major accident",
         }[ev["type"]]
         self._apply_state()
-        sev_txt = f"x{ev['demand_multiplier']:g}" if ev.get("demand_multiplier") else f"severity {ev['severity']:.0%}"
+        sev_txt = (f"{ev['casualties']} injured, {ev['severity']:.0%} critical" if ev["type"] == "mass_casualty"
+                   else f"x{ev['demand_multiplier']:g}" if ev.get("demand_multiplier") else f"severity {ev['severity']:.0%}")
         self.log("disruption_start", ",".join(ev["targets"]), f"{info} ({sev_txt}) on {', '.join(ev['targets'])}", index=n, kind=ev["type"])
         for target in ev["targets"]:
             self.propagate("scenario", target, "disruption", f"{info} ({sev_txt})", depth=0)
@@ -680,7 +710,7 @@ class Simulation:
     # --------------------------------------------------------------- coordinated planning
     def current_rate(self, zid: str) -> float:
         z = self.zones[zid]
-        return z["demand_rate"] * diurnal(self.env.now) * zone_multiplier(z, self.env.now, self.events_cfg)
+        return z["demand_rate"] * diurnal(self.env.now) * zone_multiplier(z, self.env.now, self.events_cfg) + accident_rate(zid, self.env.now, self.events_cfg)
 
     def build_problem(self, horizon: float = PLANNING_INTERVAL_H) -> opt.AllocationProblem:
         t = self.env.now
@@ -754,7 +784,9 @@ class Simulation:
             zh = self.zone_hour[(zid, t - 1)] if t > 0 else {"arrivals": 0, "served": 0, "unmet": 0}
             zs[zid] = {"arrivals": zh["arrivals"], "served": zh["served"], "unmet": zh["unmet"],
                        "demand_rate": round(self.current_rate(zid), 3),
-                       "multiplier": round(zone_multiplier(self.zones[zid], self.env.now, self.events_cfg), 3)}
+                       # effective multiplier on normal demand, so an accident shows on the map too
+                       "multiplier": round(zone_multiplier(self.zones[zid], self.env.now, self.events_cfg)
+                                           + accident_rate(zid, self.env.now, self.events_cfg) / max(1e-9, self.zones[zid]["demand_rate"] * diurnal(self.env.now)), 3)}
         closed = [cid for cid, m in self.travel.modifiers.items() if math.isinf(m)]
         slowed = [cid for cid, m in self.travel.modifiers.items() if not math.isinf(m) and m > 1]
         snap = {

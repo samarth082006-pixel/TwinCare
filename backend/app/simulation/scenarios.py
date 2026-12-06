@@ -13,6 +13,7 @@ TARGET_KIND = {
     DisruptionType.supply_disruption: "depot",
     DisruptionType.transport_disruption: "connection_or_zone",
     DisruptionType.infrastructure_disruption: "hospital",
+    DisruptionType.mass_casualty: "zone",
 }
 
 DISRUPTION_INFO = {
@@ -46,13 +47,18 @@ DISRUPTION_INFO = {
         "effect": "Removes a fraction (severity) of usable beds at target hospitals.",
         "uses": ["severity"],
     },
+    DisruptionType.mass_casualty: {
+        "label": "Major accident",
+        "effect": "A set number of injured people (casualties) arrive from one zone over the event window, on top of normal demand. Severity is the share who need ICU care; the rest need ordinary hospital care.",
+        "uses": ["casualties", "severity"],
+    },
 }
 
 
-def _ev(type_, targets, start, duration, severity=0.5, mult=None) -> dict[str, Any]:
+def _ev(type_, targets, start, duration, severity=0.5, mult=None, casualties=None) -> dict[str, Any]:
     return DisruptionEvent(
         type=type_, targets=targets, start_hour=start, duration_hours=duration,
-        severity=severity, demand_multiplier=mult,
+        severity=severity, demand_multiplier=mult, casualties=casualties,
     ).model_dump(mode="json")
 
 
@@ -93,6 +99,14 @@ TEMPLATES: list[dict[str, Any]] = [
         "key": "infrastructure", "name": "Hospital Infrastructure Disruption", "category": "infrastructure_disruption",
         "description": "A power failure removes half the usable beds at Sanjaynagar General Hospital.",
         "disruption_events": [_ev(DisruptionType.infrastructure_disruption, ["H01"], 10, 30, severity=0.5)],
+    },
+    {
+        "key": "accident", "name": "Major Accident", "category": "mass_casualty",
+        "description": "A multi-vehicle crash in Koramangala: 40 injured arrive over 2 hours, about 1 in 3 needing ICU care, and traffic around the site slows to a crawl for 4 hours.",
+        "disruption_events": [
+            _ev(DisruptionType.mass_casualty, ["Z08"], 18, 2, severity=0.35, casualties=40),
+            _ev(DisruptionType.transport_disruption, ["Z08"], 18, 4, severity=0.7),
+        ],
     },
     {
         "key": "compound", "name": "Compound Emergency", "category": "compound",
@@ -156,6 +170,15 @@ def validate_scenario(scenario: ScenarioIn, network: dict[str, Any]) -> Validati
             errors.append(f"{label}: starts at hour {ev.start_hour:g}, after the {dur} h simulation ends.")
         elif ev.end_hour > dur:
             warnings.append(f"{label}: runs past the end of the simulation (hour {ev.end_hour:g} > {dur}); it will be cut off.")
+        if ev.type == DisruptionType.mass_casualty:
+            if ev.casualties is None:
+                errors.append(f"{label}: set the number of injured people (5 to 200).")
+            if len(ev.targets) > 1:
+                errors.append(f"{label}: an accident happens in one place; choose a single zone.")
+            if ev.duration_hours > 12:
+                warnings.append(f"{label}: casualties arriving over {ev.duration_hours:g} h is long for a single accident; 1 to 4 h is typical.")
+        elif ev.casualties is not None:
+            errors.append(f"{label}: number of injured only applies to a major accident.")
         if ev.type in (DisruptionType.heatwave, DisruptionType.demand_surge):
             if ev.demand_multiplier is None:
                 errors.append(f"{label}: set a demand multiplier between 1.0 and 4.0.")

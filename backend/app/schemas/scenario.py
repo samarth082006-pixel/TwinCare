@@ -13,6 +13,7 @@ class DisruptionType(str, Enum):
     supply_disruption = "supply_disruption"
     transport_disruption = "transport_disruption"
     infrastructure_disruption = "infrastructure_disruption"
+    mass_casualty = "mass_casualty"
 
 
 class ScenarioStatus(str, Enum):
@@ -29,6 +30,7 @@ class DisruptionEvent(BaseModel):
     targets: list[str] = Field(default_factory=list, description="Entity ids (zones, hospitals, depots or connections)")
     severity: float = Field(0.5, ge=0.0, le=1.0, description="Fractional reduction for capacity-type disruptions")
     demand_multiplier: Optional[float] = Field(None, ge=1.0, le=4.0, description="Heatwave / demand surge only")
+    casualties: Optional[int] = Field(None, ge=5, le=200, description="Major accident only: injured people arriving over the event window")
     start_hour: float = Field(0, ge=0)
     duration_hours: float = Field(24, gt=0)
 
