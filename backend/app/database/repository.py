@@ -23,6 +23,7 @@ COLLECTIONS = (
     "arena_runs",
     "reports",
     "twin_state",
+    "estimates",
 )
 
 
