@@ -85,7 +85,7 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
       const m0 = new ml.Map({
         container: box.current, style: STYLE[basemap], attributionControl: { compact: true },
         bounds: [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-        fitBoundsOptions: { padding: compact ? 20 : { top: 90, bottom: 200, left: 370, right: 410 } },
+        fitBoundsOptions: { padding: compact || box.current.clientWidth < 1024 ? 20 : { top: 90, bottom: 200, left: 370, right: 410 } },
         pitch: pitch ?? (tilt && !compact ? 40 : 0), maxPitch: 70, interactive: true, dragRotate: !compact, cooperativeGestures: compact,
       });
       map = m0;
@@ -197,13 +197,23 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
         const beds = h.effective_beds ?? h.total_beds, occ = Math.min(1, h.occupied_beds / Math.max(1, beds));
         const col = STATUS_HEX[h.operational_status] || "#16a34a";
         const show = filters.kinds.hospital && (filters.status === "all" || h.operational_status !== "operational") && (filters.capacity === "all" || occ >= 0.85);
-        const r = 15, C = 2 * Math.PI * r;
-        const ring = `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="${r}" fill="#fff" stroke="#e2e8f0" stroke-width="4"/><circle cx="20" cy="20" r="${r}" fill="none" stroke="${col}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(occ * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 20 20)"/><path d="M17.5 12h5v5.5H28v5h-5.5V28h-5v-5.5H12v-5h5.5z" fill="${h.operational_status === "operational" ? "#dc2626" : col}"/></svg>`;
+        // A small hospital building with a badge on top: patients in beds, coloured by how full it is.
+        const crit0 = h.operational_status === "critical" || h.operational_status === "offline";
+        const badge = crit0 ? "#e5484d" : occ >= 0.9 ? "#f97316" : occ >= 0.75 ? "#e0a100" : "#16a34a";
+        const lit = Math.round(occ * 6); // windows lit by occupancy, out of 6
+        const win = [0, 1, 2, 3, 4, 5].map((i) => `<rect x="${12.5 + (i % 3) * 7}" y="${i < 3 ? 22 : 29}" width="4" height="4" rx="0.8" fill="${i < lit ? "#fcd34d" : "#cbd5e1"}"/>`).join("");
+        const building = `<span class="tw-bldg"><span class="tw-count" style="background:${badge}">${h.occupied_beds}</span><svg width="44" height="46" viewBox="0 0 44 46" aria-hidden="true">`
+          + `<ellipse cx="22" cy="43" rx="17" ry="2.6" fill="rgb(2 6 16 / 0.45)"/>`
+          + `<rect x="8" y="17" width="28" height="25" rx="2" fill="#f8fafc" stroke="#1e293b" stroke-width="1.2"/>`
+          + `<rect x="8" y="17" width="28" height="3.2" rx="1.2" fill="${col}"/>`
+          + `<rect x="15" y="6" width="14" height="12" rx="1.6" fill="#f8fafc" stroke="#1e293b" stroke-width="1.2"/>`
+          + `<path d="M20.6 8.4h2.8v2.6H26v2.8h-2.6v2.6h-2.8v-2.6H18v-2.8h2.6z" fill="#dc2626"/>`
+          + win + `<rect x="19" y="35" width="6" height="7" rx="1" fill="#334155"/></svg></span>`;
         const crit = h.operational_status === "critical" || h.operational_status === "offline";
         // A soft glow under busy hospitals: amber when nearly full, red when critical or offline.
         const glow = crit ? "#f2545b" : occ >= 0.9 ? "#f2884a" : occ >= 0.75 ? "#f0b13c" : null;
-        place(h.id, [h.longitude, h.latitude], `${glow ? `<span class="tw-glow" style="--g:${glow}"></span>` : ""}${crit ? '<span class="tw-pulse"></span>' : ""}${ring}${compact ? "" : `<span class="tw-tag"><b class="tw-full">${esc(h.name)}</b><b class="tw-short">${esc(shortName(h.name))}</b><span><i style="background:${col}"></i>${Math.round(occ * 100)}% · ${h.occupied_beds}/${beds} beds${h.operational_status !== "operational" ? ` · ${h.operational_status}` : ""}</span></span>`}`,
-          `${h.name}, ${Math.round(occ * 100)}% occupied, ${h.operational_status}`, "hospital", show, h.operational_status !== "operational");
+        place(h.id, [h.longitude, h.latitude], `${glow ? `<span class="tw-glow" style="--g:${glow}"></span>` : ""}${crit ? '<span class="tw-pulse"></span>' : ""}${building}${compact ? "" : `<span class="tw-tag"><b class="tw-full">${esc(h.name)}</b><b class="tw-short">${esc(shortName(h.name))}</b><span><i style="background:${col}"></i>${Math.round(occ * 100)}% · ${h.occupied_beds}/${beds} beds${h.operational_status !== "operational" ? ` · ${h.operational_status}` : ""}</span></span>`}`,
+          `${h.name}: ${h.occupied_beds} patients in ${beds} beds, ${Math.round(occ * 100)}% full, ${h.operational_status}`, "hospital", show, h.operational_status !== "operational");
       }
       for (const d of view.depots) {
         const bad = d.operational_status !== "operational";

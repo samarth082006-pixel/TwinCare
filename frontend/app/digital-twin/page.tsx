@@ -275,7 +275,7 @@ function MapKey() {
       <span className="flex items-center gap-1.5">{dot("#3b82f6")}Returning to base</span>
       <span className="flex items-center gap-1.5">{dot("#64748b")}Available</span>
       <span className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-3.5 bg-[#e5484d]" />Road closed</span>
-      <span className="col-span-2 flex items-center gap-1.5">Hospital ring = bed occupancy; districts shade with demand pressure</span>
+      <span className="col-span-2 flex items-center gap-1.5">Hospital number = patients in beds; badge turns amber at 75% full, orange at 90%, red when critical. Districts shade with demand.</span>
       <span className="col-span-2 text-[11px]">Synthetic facilities on a real street map. Vehicle positions between logged dispatch and arrival times are interpolated along the road route. Map data © OpenStreetMap.</span>
     </div>
   );
