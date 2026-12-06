@@ -19,8 +19,8 @@ test("mobile navigation drawer", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("dialog", { name: "Navigation" }).getByRole("link", { name: "Live City Map" }).click();
-  await expect(page.getByRole("heading", { name: "Live City Map" })).toBeVisible();
+  await page.getByRole("dialog", { name: "Navigation" }).getByRole("link", { name: "City Map" }).click();
+  await expect(page.getByRole("heading", { name: "City Map" })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Navigation" })).toHaveCount(0);
 });
 test("evidence pages open from the Evidence menu", async ({ page }) => {

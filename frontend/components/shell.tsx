@@ -13,10 +13,9 @@ import { useTwin } from "@/lib/twin-context";
 import { cx, StatusBadge } from "./ui";
 
 const PRIMARY = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/mission", label: "Emergency Drill", icon: Swords },
-  { href: "/digital-twin", label: "Live City Map", icon: Network },
-  { href: "/scenarios", label: "Emergency Scenarios", icon: SlidersHorizontal },
+  { href: "/dashboard", label: "Home", icon: LayoutDashboard },
+  { href: "/mission", label: "Emergency Drill", icon: Swords, also: "/scenarios" },
+  { href: "/digital-twin", label: "City Map", icon: Network },
 ];
 /** Supporting evidence: repeated trials, allocation comparisons and the written record. */
 const EVIDENCE = [
@@ -25,6 +24,7 @@ const EVIDENCE = [
   { href: "/reports", label: "Reports", icon: FileText, hint: "Printable summaries of drills and comparisons" },
 ];
 const SECONDARY = [
+  { href: "/scenarios", label: "Emergency Scenarios", icon: SlidersHorizontal },
   { href: "/docs", label: "Help", icon: BookOpen },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/about", label: "About TWINCARE", icon: Info },
@@ -227,8 +227,8 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
 
       <nav aria-label="Primary" className="absolute left-1/2 hidden -translate-x-1/2 xl:block">
         <ul className="flex items-center gap-0.5 rounded-full border border-line bg-[rgb(19_30_49/0.7)] p-1">
-          {PRIMARY.map(({ href, label }) => {
-            const on = isActive(href);
+          {PRIMARY.map(({ href, label, also }) => {
+            const on = isActive(href) || (!!also && isActive(also));
             return (
               <li key={href}>
                 <Link href={href} aria-current={on ? "page" : undefined}

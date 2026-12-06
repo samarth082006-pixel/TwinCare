@@ -7,6 +7,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Ambulance, ArrowLeft, ArrowRight, BedDouble, Check, FastForward, FileText, GitFork, type LucideIcon, Package, RotateCcw, Scale, ShieldCheck, Swords, UserX } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { CountUp, Ring } from "@/components/animated";
 import { DEFAULT_FILTERS } from "@/components/network-graph";
@@ -244,6 +245,9 @@ function Choose() {
             <Button variant="primary" disabled={!own || !!busy} pending={busy === "own"} onClick={fromOwn} icon={<ArrowRight className="size-4" />}>Start the drill</Button>
           </div>
         )}
+        <p className="mt-6 text-[14px] text-ink-2">
+          Want something different? <Link href="/scenarios" className="text-accent hover:underline">Build your own emergency, or let the Red Team design one</Link>.
+        </p>
       </div>
     </Stage>
   );

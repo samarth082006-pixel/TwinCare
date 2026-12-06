@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertOctagon, AlertTriangle, ArrowUpRight, CheckCircle2, CircleDashed, FileText, FlaskConical, Network, Play, Plus } from "lucide-react";
+import { AlertOctagon, AlertTriangle, ArrowUpRight, ChevronDown, CheckCircle2, CircleDashed, FileText, FlaskConical, Network, Play, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -8,7 +8,7 @@ import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/cha
 import { DEFAULT_FILTERS, OccupancyRing, STATUS_INK, shortName } from "@/components/network-graph";
 import { TwinMap } from "@/components/twin-map";
 import { WeatherAlerts } from "@/components/weather-alerts";
-import { Button, Card, cx, ErrorState, Loading, PageHeader, Segmented, StatusBadge } from "@/components/ui";
+import { Card, cx, ErrorState, Loading, PageHeader, Segmented, StatusBadge } from "@/components/ui";
 import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useTwin } from "@/lib/twin-context";
@@ -35,13 +35,14 @@ function Figure({ label, value, hint, tone }: { label: string; value: React.Reac
 export default function Dashboard() {
   const { overview: ov, overviewError, reloadOverview } = useTwin();
   const [demandView, setDemandView] = useState<"timeline" | "zones">("timeline");
+  const [details, setDetails] = useState(false);
   const simId = ov?.view.simulation_id;
   const sims = useApi<Simulation[]>("/api/simulations?limit=8", 8000);
   const exps = useApi<Experiment[]>("/api/experiments?limit=6", 8000);
-  const map = useApi<NetworkView>(ov ? (simId ? `/api/network?simulation_id=${simId}&hour=${ov.view.hour}` : "/api/network?view=initial") : null);
+  const map = useApi<NetworkView>(ov && details ? (simId ? `/api/network?simulation_id=${simId}&hour=${ov.view.hour}` : "/api/network?view=initial") : null);
 
-  if (overviewError && !ov) return <><PageHeader title="Overview" /><ErrorState message={overviewError} onRetry={reloadOverview} /></>;
-  if (!ov) return <><PageHeader title="Overview" /><Loading label="Loading network state" /></>;
+  if (overviewError && !ov) return <><PageHeader title="Home" /><ErrorState message={overviewError} onRetry={reloadOverview} /></>;
+  if (!ov) return <><PageHeader title="Home" /><Loading label="Loading the city" /></>;
 
   const s = ov.summary;
   const rows = ov.series?.rows || [];
@@ -53,21 +54,57 @@ export default function Dashboard() {
 
   return (
     <>
-      <PageHeader
-        title="Overview"
-        description={active
-          ? <>Showing <span className="text-ink">{active.scenario_name}</span> with the plan &ldquo;{STRATEGY_LABEL[active.strategy]}&rdquo;, at hour {ov.view.hour}.</>
-          : "The synthetic Bengaluru network before any disruption. Launch a scenario to put it under load."}
-        actions={
-          <>
-            <Button href="/scenarios?new=1" icon={<Plus className="size-4" />}>Create scenario</Button>
-            <Button href="/mission" variant="primary" icon={<Play className="size-4" />}>Start a drill</Button>
-          </>
-        }
-      />
+      <PageHeader title="Home" description="How Bengaluru's hospitals are doing, what weather or disasters are coming, and what you can do next." />
+
+      {/* The city's state in one line, with the three numbers that matter most */}
+      <section aria-label="City status" className="mb-4 flex flex-wrap items-center gap-x-10 gap-y-4 rounded-2xl border border-line bg-surface px-6 py-5">
+        <div className="min-w-0 flex-1 basis-80">
+          <div className={cx("display flex items-center gap-3 text-[40px]", st.ink)}>
+            <st.Icon className="size-8 shrink-0" strokeWidth={2.25} aria-hidden />
+            <span>{st.label}</span>
+          </div>
+          <p className="mt-1 text-[15px] text-ink-2">{st.text}</p>
+          <p className="mt-1 text-[13px] text-ink-3">{active ? <>From the drill &ldquo;{active.scenario_name}&rdquo;, at hour {ov.view.hour}.</> : "A normal day, before any emergency."}</p>
+        </div>
+        <dl className="flex flex-wrap gap-x-10 gap-y-3">
+          <div><dt className="text-[13px] text-ink-3">Beds free</dt><dd className="display num text-[30px] text-ink">{fmt(s.available_beds, 0)}<span className="text-[15px] text-ink-3"> of {fmt(s.total_beds, 0)}</span></dd></div>
+          <div><dt className="text-[13px] text-ink-3">Ambulances free</dt><dd className="display num text-[30px] text-ink">{s.available_ambulances}<span className="text-[15px] text-ink-3"> of {s.ambulances}</span></dd></div>
+          <div><dt className="text-[13px] text-ink-3">{active ? "Not admitted, whole drill" : "Patients not admitted"}</dt><dd className="display num text-[30px] text-ink">{active?.metrics ? fmt(active.metrics.unmet_demand, 0) : "0"}</dd></div>
+        </dl>
+      </section>
 
       <WeatherAlerts />
 
+      {/* What to do next: three big choices */}
+      <nav aria-label="What to do next" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        {[
+          { href: "/mission", icon: Play, label: "Run an emergency drill", hint: "Pick an emergency and watch how the hospitals cope", primary: true },
+          { href: "/digital-twin", icon: Network, label: "See the city map", hint: "Hospitals, ambulances and supplies, hour by hour" },
+          { href: ov.latest_report ? `/reports/${ov.latest_report.id}` : "/reports", icon: FileText, label: "View results", hint: ov.latest_report ? `Latest: ${ov.latest_report.title}` : "Reports from drills and comparisons" },
+        ].map((q) => (
+          <Link key={q.label} href={q.href}
+            className={cx("group flex items-center gap-4 rounded-2xl border px-5 py-5 transition-colors",
+              q.primary ? "border-transparent bg-accent text-[var(--accent-ink)] hover:bg-[color-mix(in_oklab,var(--accent)_86%,white)]" : "border-line bg-surface hover:border-line-strong hover:bg-surface-2")}>
+            <q.icon className={cx("size-6 shrink-0", q.primary ? "" : "text-ink-2")} aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className={cx("block text-[17px] font-semibold", q.primary ? "" : "text-ink")}>{q.label}</span>
+              <span className={cx("mt-0.5 block text-[13.5px]", q.primary ? "opacity-80" : "text-ink-3")}>{q.hint}</span>
+            </span>
+            <ArrowUpRight className="size-5 shrink-0 opacity-60" aria-hidden />
+          </Link>
+        ))}
+      </nav>
+
+      <div className="mt-6 border-t border-line pt-4">
+        <button type="button" onClick={() => setDetails((d) => !d)} aria-expanded={details}
+          className="flex items-center gap-2 rounded-lg px-1 py-1 text-[14px] text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent">
+          <ChevronDown className={cx("size-4 transition-transform", details && "rotate-180")} aria-hidden />
+          {details ? "Hide details" : "Show details"}
+          <span className="text-ink-3 max-sm:hidden">map, charts, hospital beds, past drills and comparisons</span>
+        </button>
+      </div>
+
+      {details && (<div className="mt-4">
       {/* Hero: the city at night, with the network's state written over it */}
       <section aria-label="Bengaluru network" className="relative mb-4 overflow-hidden rounded-2xl border border-line bg-[var(--map-bg)]">
         <div className="relative h-[620px] max-md:h-[460px]">
@@ -95,7 +132,7 @@ export default function Dashboard() {
             </p>
           </div>
           <Link href="/digital-twin" className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-[rgb(120_150_200/0.16)] bg-[rgb(13_21_36/0.84)] px-3 py-2 text-[13px] whitespace-nowrap text-ink-2 backdrop-blur-md transition-colors hover:text-ink max-md:hidden">
-            Open Live City Map <ArrowUpRight className="size-3.5" aria-hidden />
+            Open City Map <ArrowUpRight className="size-3.5" aria-hidden />
           </Link>
         </div>
 
@@ -268,7 +305,7 @@ export default function Dashboard() {
       <nav aria-label="Quick actions" className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { href: "/scenarios?new=1", icon: Plus, label: "Create scenario", hint: "Configure a disruption" },
-          { href: "/digital-twin", icon: Network, label: "Open Live City Map", hint: "Inspect any entity, replay any hour" },
+          { href: "/digital-twin", icon: Network, label: "Open City Map", hint: "Inspect any entity, replay any hour" },
           { href: "/experiments", icon: FlaskConical, label: "Compare strategies", hint: `${ov.counts.experiments || 0} experiments so far` },
           { href: ov.latest_report ? `/reports/${ov.latest_report.id}` : "/reports", icon: FileText, label: "Latest report", hint: ov.latest_report ? ov.latest_report.title : "No report yet" },
         ].map((q) => (
@@ -279,6 +316,7 @@ export default function Dashboard() {
           </Link>
         ))}
       </nav>
+      </div>)}
     </>
   );
 }

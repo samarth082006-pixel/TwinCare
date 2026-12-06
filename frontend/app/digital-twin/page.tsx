@@ -111,7 +111,7 @@ export default function DigitalTwin() {
 
   return (
     <div className="relative h-[calc(100dvh-3.5rem)] min-h-[620px] overflow-hidden bg-[var(--map-bg)]">
-      <h1 className="sr-only">Live City Map</h1>
+      <h1 className="sr-only">City Map</h1>
       <ConfirmDialog
         open={confirmReset} title="Reset the digital twin?" confirmLabel="Reset to initial state" danger
         body="The dashboard and twin will show the initial network state again. Stored simulations, experiments and reports are kept."

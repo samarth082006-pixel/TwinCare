@@ -10,7 +10,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
       <ol className="list-decimal space-y-1 pl-5">
         <li>Emergency Scenarios: pick a template (for example Heatwave) and adjust the disruptions, or let the Red Team design an emergency.</li>
         <li>Start a Red / Blue exercise. The Red Team lists what went wrong in the emergency; the Blue Team proposes fixes. Choose the fixes to test and compare before and after.</li>
-        <li>Or run a scenario once and watch it in the Live City Map: scrub through simulated hours and select places to see why their status changed.</li>
+        <li>Or run a scenario once and watch it in the City Map: scrub through simulated hours and select places to see why their status changed.</li>
         <li>Compare Plans: repeat a scenario many times to compare strategies; generate a report from the results.</li>
         <li>Reports: read, print, or export CSV/JSON. Reports persist across refreshes.</li>
       </ol>
