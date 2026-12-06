@@ -14,7 +14,7 @@ import type { NetworkView } from "@/lib/types";
 import { Clock, SPEEDS, useBusyAmbulances, useClock, useNewClock, usePlaybackData, usePlaybackView } from "@/lib/use-playback";
 
 export const VEHICLE_INK: Record<VehicleState, string> = {
-  available: "#64748b", dispatched: "#f2a900", on_scene: "#f97316", transporting: "#e5484d", returning: "#3b82f6",
+  available: "#16a34a", dispatched: "#f2a900", on_scene: "#f97316", transporting: "#e5484d", returning: "#3b82f6",
 };
 
 const STATUS_BAND: Record<string, string> = {

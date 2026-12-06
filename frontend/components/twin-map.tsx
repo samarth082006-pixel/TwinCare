@@ -25,7 +25,7 @@ const STYLE: Record<Basemap, string> = {
 };
 
 export const VEHICLE_HEX: Record<VehicleState, string> = {
-  available: "#64748b", dispatched: "#f2a900", on_scene: "#f97316", transporting: "#e5484d", returning: "#3b82f6",
+  available: "#16a34a", dispatched: "#f2a900", on_scene: "#f97316", transporting: "#e5484d", returning: "#3b82f6",
 };
 const STATUS_HEX: Record<string, string> = { operational: "#16a34a", strained: "#f2a900", degraded: "#f97316", critical: "#e5484d", offline: "#e5484d" };
 
@@ -217,7 +217,16 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
       }
       for (const d of view.depots) {
         const bad = d.operational_status !== "operational";
-        place(d.id, [d.longitude, d.latitude], `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="3" width="24" height="24" rx="6" fill="#fff" stroke="${bad ? "#f97316" : "#8b5cf6"}" stroke-width="3"/><path d="M9 12.5 15 9l6 3.5v6L15 22l-6-3.5z M9 12.5l6 3.5 6-3.5 M15 16v6" fill="none" stroke="${bad ? "#f97316" : "#8b5cf6"}" stroke-width="1.6" stroke-linejoin="round"/></svg>${compact ? "" : `<span class="tw-tag"><b class="tw-full">${esc(d.name.replace(" Medical Supply", ""))}</b><b class="tw-short">${esc(d.name.replace(" Medical Supply", ""))}</b><span>${bad ? `<i style="background:#f97316"></i>${Math.round((d.capacity_factor ?? 1) * 100)}% capacity` : "Supply depot"}</span></span>`}`,
+        place(d.id, [d.longitude, d.latitude], `<span class="tw-bldg"><svg width="48" height="38" viewBox="0 0 48 38" aria-hidden="true">`
+          + `<ellipse cx="24" cy="35" rx="20" ry="2.4" fill="rgb(2 6 16 / 0.45)"/>`
+          + `<path d="M5 14 24 5l19 9v20H5z" fill="#f1f5f9" stroke="#1e293b" stroke-width="1.2" stroke-linejoin="round"/>`
+          + `<path d="M5 14 24 5l19 9" fill="none" stroke="${bad ? "#f97316" : "#8b5cf6"}" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>`
+          + `<rect x="15" y="18" width="18" height="16" rx="1" fill="#64748b"/>`
+          + `<path d="M15 21.5h18M15 25h18M15 28.5h18" stroke="#94a3b8" stroke-width="1"/>`
+          + `<rect x="7.5" y="26" width="5.5" height="5" rx="0.6" fill="#d97706" stroke="#78350f" stroke-width="0.6"/>`
+          + `<rect x="35" y="26" width="5.5" height="5" rx="0.6" fill="#d97706" stroke="#78350f" stroke-width="0.6"/>`
+          + `<rect x="35.8" y="21.4" width="4" height="4.6" rx="0.6" fill="#f59e0b" stroke="#78350f" stroke-width="0.6"/>`
+          + `</svg></span>${compact ? "" : `<span class="tw-tag"><b class="tw-full">${esc(d.name.replace(" Medical Supply", ""))}</b><b class="tw-short">${esc(d.name.replace(" Medical Supply", ""))}</b><span>${bad ? `<i style="background:#f97316"></i>${Math.round((d.capacity_factor ?? 1) * 100)}% capacity` : "Supply depot"}</span></span>`}`,
           `${d.name}${bad ? `, ${Math.round((d.capacity_factor ?? 1) * 100)}% capacity` : ""}`, "depot", filters.kinds.depot, bad);
       }
       for (const [id, m] of markers.current) if (!seen.has(id)) { m.remove(); markers.current.delete(id); }
@@ -238,7 +247,7 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
         ? vehiclesOnRoads(clock.time, legsBy, view.ambulances, book, at)
         : show ? view.ambulances.map((a) => ({ id: a.id, p: at(a.current_zone) || [0, 0], bearing: 0, state: (a.availability_status === "available" ? "available" : "dispatched") as VehicleState, from: a.current_zone, to: a.destination || a.current_zone, legEnd: null, path: null, base: a.base_zone })) : [];
       if (!(clock && legsBy)) spreadStacked(vs);
-      vsrc.setData({ type: "FeatureCollection", features: vs.map((v) => ({ type: "Feature", properties: { id: v.id, s: v.state, c: VEHICLE_HEX[v.state], sel: v.id === selId }, geometry: { type: "Point", coordinates: v.p } })) });
+      vsrc.setData({ type: "FeatureCollection", features: vs.map((v) => ({ type: "Feature", properties: { id: v.id, s: v.state, c: VEHICLE_HEX[v.state], w: VEHICLE_WORD[v.state], sel: v.id === selId }, geometry: { type: "Point", coordinates: v.p } })) });
       psrc.setData({ type: "FeatureCollection", features: vs.filter((v) => v.path && v.path.length > 1).map((v) => ({ type: "Feature", properties: { c: VEHICLE_HEX[v.state], sel: v.id === selId }, geometry: { type: "LineString", coordinates: v.path! } })) });
       if (follow && selId) { const me = vs.find((v) => v.id === selId); if (me) map.jumpTo({ center: me.p }); }
     };
@@ -269,6 +278,43 @@ export function TwinMap({ view, selection = null, onSelect, filters, focus, cloc
       {children}
     </div>
   );
+}
+
+const VEHICLE_WORD: Record<VehicleState, string> = { available: "Free", dispatched: "To patient", on_scene: "On scene", transporting: "With patient", returning: "Returning" };
+
+/** Ambulance sprites, one per state: a white van with a red stripe and cross, and a roof light in
+    the state's colour (green = free). Drawn on a canvas so they are ready before the layer uses them. */
+function addAmbulanceImages(map: MLMap) {
+  const S = 2, W = 34, H = 26; // logical px, drawn at 2x
+  for (const [state, hex] of Object.entries(VEHICLE_HEX)) {
+    const id = `amb-${state}`;
+    if (map.hasImage(id)) continue;
+    const c = document.createElement("canvas");
+    c.width = W * S; c.height = H * S;
+    const g = c.getContext("2d");
+    if (!g) continue;
+    g.scale(S, S);
+    // ground shadow
+    g.fillStyle = "rgba(2,6,16,0.45)"; g.beginPath(); g.ellipse(17, 23.5, 14, 2, 0, 0, Math.PI * 2); g.fill();
+    g.translate(0, 2);
+    // body and cab
+    g.lineWidth = 1.2; g.strokeStyle = "#1e293b"; g.fillStyle = "#f8fafc";
+    g.beginPath(); g.roundRect(2, 7, 21, 12, 2); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(23, 9); g.lineTo(28.5, 9); g.lineTo(32, 13.5); g.lineTo(32, 19); g.lineTo(23, 19); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = "#93c5fd"; g.beginPath(); g.moveTo(24.5, 10.3); g.lineTo(28, 10.3); g.lineTo(30.4, 13.4); g.lineTo(24.5, 13.4); g.closePath(); g.fill();
+    // stripe and cross
+    g.fillStyle = "#dc2626"; g.fillRect(2.6, 15, 29, 1.8);
+    g.fillRect(10.6, 9, 2.8, 7.6); g.fillRect(8.2, 11.4, 7.6, 2.8);
+    // wheels
+    g.fillStyle = "#1e293b";
+    for (const x of [8, 26]) { g.beginPath(); g.arc(x, 19.2, 2.6, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = "#94a3b8";
+    for (const x of [8, 26]) { g.beginPath(); g.arc(x, 19.2, 1, 0, Math.PI * 2); g.fill(); }
+    // availability light on the roof
+    g.fillStyle = hex; g.strokeStyle = "#ffffff"; g.lineWidth = 1.4;
+    g.beginPath(); g.arc(12, 3.4, 4.8, 0, Math.PI * 2); g.fill(); g.stroke();
+    map.addImage(id, g.getImageData(0, 0, W * S, H * S), { pixelRatio: S });
+  }
 }
 
 function installLayers(map: MLMap, basemapRef: { current: Basemap }) {
@@ -302,12 +348,14 @@ function installLayers(map: MLMap, basemapRef: { current: Basemap }) {
     map.addLayer({ id: "tw-vehicles-halo", type: "circle", source: "tw-vehicles", filter: ["any", ["get", "sel"], ["==", ["get", "s"], "transporting"]], paint: {
       "circle-radius": ["case", ["get", "sel"], 16, 11], "circle-color": ["get", "c"], "circle-opacity": 0.22, "circle-blur": 0.4,
     } });
-    map.addLayer({ id: "tw-vehicles", type: "circle", source: "tw-vehicles", paint: {
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, ["case", ["get", "sel"], 7, 5], 13, ["case", ["get", "sel"], 9, 6.5], 16, ["case", ["get", "sel"], 12, 9]],
-      "circle-color": ["get", "c"], "circle-stroke-color": "#ffffff", "circle-stroke-width": ["case", ["get", "sel"], 3, 2],
+    addAmbulanceImages(map);
+    map.addLayer({ id: "tw-vehicles", type: "symbol", source: "tw-vehicles", layout: {
+      "icon-image": ["concat", "amb-", ["get", "s"]],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 10, ["case", ["get", "sel"], 1.05, 0.85], 13, ["case", ["get", "sel"], 1.35, 1.1], 16, ["case", ["get", "sel"], 1.7, 1.45]],
+      "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["case", ["get", "sel"], 2, ["==", ["get", "s"], "available"], 0, 1],
     } });
-    map.addLayer({ id: "tw-vehicle-label", type: "symbol", source: "tw-vehicles", filter: ["any", ["get", "sel"], [">=", ["zoom"], 14]], layout: {
-      "text-field": ["get", "id"], "text-font": FONT_B, "text-size": 11, "text-offset": [0, 1.3], "text-anchor": "top", "text-allow-overlap": true,
+    map.addLayer({ id: "tw-vehicle-label", type: "symbol", source: "tw-vehicles", filter: ["any", ["get", "sel"], [">=", ["zoom"], 13]], layout: {
+      "text-field": ["concat", ["get", "id"], " · ", ["get", "w"]], "text-font": FONT_B, "text-size": 11, "text-offset": [0, 1.4], "text-anchor": "top", "text-allow-overlap": true,
     }, paint: { "text-color": night ? "#f8fafc" : "#0f172a", "text-halo-color": night ? "#0b1017" : "#ffffff", "text-halo-width": 1.5 } });
   }
 }
