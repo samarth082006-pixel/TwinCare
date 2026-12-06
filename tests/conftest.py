@@ -9,3 +9,4 @@ _tmp = tempfile.mkdtemp(prefix="twincare-test-")
 os.environ["TWINCARE_DB_PATH"] = str(Path(_tmp) / "test.db")
 os.environ["TWINCARE_LLM_ENABLED"] = "false"
 os.environ["TWINCARE_DEMO_ON_START"] = "false"
+os.environ["TWINCARE_WEATHER_OFFLINE"] = "true"

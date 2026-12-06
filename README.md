@@ -78,6 +78,10 @@ synthetic road graph. To rebuild them after changing node positions, run
 
 See [docs/methodology.md](docs/methodology.md) for the model, [docs/api.md](docs/api.md) for the endpoints and [docs/deployment.md](docs/deployment.md) for Vercel and Render.
 
+## Weather alerts
+
+The Overview page shows live weather alerts for Bengaluru: heat, heavy rain and strong wind. The forecast comes from Open-Meteo, with MET Norway as a fallback, and no key is needed. Each alert shows its risk over the next 24, 48 or 72 hours, and **Simulate this** turns it into a scenario and opens it in Mission. The thresholds and effects are in `backend/app/services/weather.py`. Alerts are TWINCARE's reading of a forecast, not official IMD warnings.
+
 ## Configuration and secrets
 
 All configuration comes from environment variables; see `backend/.env.example` and `frontend/.env.example`. Secrets (`DATABASE_URL`, `TWINCARE_LLM_API_KEY`, `ANTHROPIC_API_KEY`, all optional) belong on the backend host only. They are never sent to or read by the frontend, and `.env` files are git-ignored.

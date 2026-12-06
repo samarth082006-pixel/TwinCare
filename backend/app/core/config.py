@@ -44,6 +44,8 @@ class Settings:
     log_format: str = field(default_factory=lambda: os.getenv("TWINCARE_LOG_FORMAT", "text").lower())
     # Run one demo mission at startup when the database holds no finished runs, so the twin is never empty.
     demo_on_start: bool = field(default_factory=lambda: os.getenv("TWINCARE_DEMO_ON_START", "true").lower() == "true")
+    # Switch off live weather calls (tests, offline demos).
+    weather_offline: bool = field(default_factory=lambda: os.getenv("TWINCARE_WEATHER_OFFLINE", "false").lower() == "true")
 
     @property
     def resolved_llm_provider(self) -> str:

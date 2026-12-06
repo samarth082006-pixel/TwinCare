@@ -7,6 +7,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Too
 import { axisProps, ChartFrame, gridProps, tooltipProps } from "@/components/charts";
 import { DEFAULT_FILTERS, OccupancyRing, STATUS_INK, shortName } from "@/components/network-graph";
 import { TwinMap } from "@/components/twin-map";
+import { WeatherAlerts } from "@/components/weather-alerts";
 import { Button, Card, cx, ErrorState, Loading, PageHeader, Segmented, StatusBadge } from "@/components/ui";
 import { fmt, pct, STRATEGY_LABEL, when } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -64,6 +65,8 @@ export default function Dashboard() {
           </>
         }
       />
+
+      <WeatherAlerts />
 
       {/* Hero: the city at night, with the network's state written over it */}
       <section aria-label="Bengaluru network" className="relative mb-4 overflow-hidden rounded-2xl border border-line bg-[var(--map-bg)]">
