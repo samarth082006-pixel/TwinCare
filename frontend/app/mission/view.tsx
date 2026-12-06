@@ -5,7 +5,7 @@
    Every number comes from the recorded runs; the story only decides the order they are shown in. */
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Ambulance, ArrowLeft, ArrowRight, BedDouble, Pencil, Check, FastForward, FileText, GitFork, type LucideIcon, Package, RotateCcw, Scale, ShieldCheck, Swords, UserX } from "lucide-react";
+import { Ambulance, ArrowLeft, ArrowRight, BedDouble, Check, FastForward, FileText, GitFork, type LucideIcon, Package, RotateCcw, Scale, ShieldCheck, Swords, UserX } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -132,109 +132,12 @@ function Headline({ children, className }: { children: ReactNode; className?: st
 }
 
 // ----------------------------------------------------------------- 1. choose
-type Chances = {
-  forecast: { available: boolean; runs?: number; source?: string; items: Record<string, { chance: number; hits: number; runs: number; rule: string }> };
-  estimates: Record<string, { percent: number; period: "month" | "year" | "decade"; note?: string }>;
-};
-const WEATHER_DRILLS = new Set(["heatwave", "transport"]);
-const PERIOD_WORD = { month: "a month", year: "a year", decade: "in 10 years" } as const;
-
-/** How likely a drill is: a live forecast chance for weather-driven drills, otherwise the user's own estimate. */
-function ChanceRow({ tkey, data, onSaved }: { tkey: string; data?: Chances; onSaved: () => void }) {
-  const [edit, setEdit] = useState(false);
-  const [pct, setPct] = useState("");
-  const [period, setPeriod] = useState<"month" | "year" | "decade">("year");
-  const [err, setErr] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const row = "flex min-h-12 flex-wrap items-center gap-x-2 gap-y-1 border-t border-line px-6 py-3 text-[13px]";
-  if (!data) return <div className={row}><span className="h-3 w-40 animate-pulse rounded bg-surface-2" /></div>;
-
-  if (WEATHER_DRILLS.has(tkey)) {
-    const f = data.forecast.items[tkey];
-    if (!data.forecast.available || !f) return <div className={cx(row, "text-ink-3")}>Forecast chance unavailable right now</div>;
-    const p = Math.round(f.chance * 100);
-    return (
-      <div className={row} title={`${f.rule}. ${data.forecast.source}.`}>
-        <span className="text-ink-2">Chance in the next 3 days</span>
-        <span className={cx("num font-semibold", p >= 50 ? "text-crit-ink" : p >= 20 ? "text-warn-ink" : "text-ink")}>{p}%</span>
-        <span className="text-ink-3">· {f.hits} of {f.runs} forecasts</span>
-      </div>
-    );
-  }
-
-  const e = data.estimates[tkey];
-  const save = async () => {
-    const n = Number(pct);
-    if (pct.trim() === "" || !Number.isFinite(n) || n < 0 || n > 100) { setErr("Enter a number from 0 to 100."); return; }
-    setSaving(true); setErr(null);
-    try { await api.put(`/api/scenario-chances/${tkey}/estimate`, { percent: n, period }); setEdit(false); onSaved(); }
-    catch (x) { setErr(errorText(x)); }
-    finally { setSaving(false); }
-  };
-  if (edit) {
-    return (
-      <div className={row}>
-        <label className="sr-only" htmlFor={`est-${tkey}`}>Your estimate in percent</label>
-        <input id={`est-${tkey}`} type="number" min={0} max={100} step="any" value={pct} onChange={(x) => setPct(x.target.value)} autoFocus
-          className="h-8 w-20 rounded-md border border-line-strong bg-surface-2 px-2 text-[13px] text-ink" placeholder="5" />
-        <span className="text-ink-2">%</span>
-        <select aria-label="Over what period" value={period} onChange={(x) => setPeriod(x.target.value as typeof period)}
-          className="h-8 rounded-md border border-line-strong bg-surface-2 px-2 text-[13px] text-ink">
-          <option value="month">a month</option><option value="year">a year</option><option value="decade">in 10 years</option>
-        </select>
-        <button onClick={save} disabled={saving} className="h-8 rounded-md bg-accent px-3 font-semibold text-[var(--accent-ink)] disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>
-        <button onClick={() => { setEdit(false); setErr(null); }} className="h-8 rounded-md px-2 text-ink-3 hover:text-ink">Cancel</button>
-        {err && <span role="alert" className="w-full text-[12.5px] text-crit-ink">{err}</span>}
-      </div>
-    );
-  }
-  return (
-    <div className={row}>
-      {e ? <>
-        <span className="text-ink-2">Your estimate</span>
-        <span className="num font-semibold text-ink">{e.percent}% {PERIOD_WORD[e.period]}</span>
-      </> : <span className="text-ink-3">No live data for this one</span>}
-      <button onClick={() => { setPct(e ? String(e.percent) : ""); setPeriod(e?.period || "year"); setEdit(true); }}
-        className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-accent hover:bg-surface-2">
-        <Pencil className="size-3.5" aria-hidden />{e ? "Edit" : "Add your estimate"}
-      </button>
-    </div>
-  );
-}
-
-/** Which drill template a scenario came from: by name ("Heatwave drill"), else by a single-kind category.
-    Combined emergencies (Red Team designs, custom compounds) have no template, so no chance. */
-function templateKeyFor(sc: Scenario | undefined, name: string, templates: Template[]) {
-  const n = name.replace(/ drill$/, "").trim().toLowerCase();
-  const byName = templates.find((t) => t.name.toLowerCase() === n);
-  if (byName) return byName.key;
-  if (!sc || sc.category === "compound") return null;
-  const same = templates.filter((t) => t.category === sc.category);
-  return same.length === 1 ? same[0].key : null;
-}
-
-/** On Results: how likely the night that was just tested is. */
-function ResultChance({ ex }: { ex: Exercise }) {
-  const meta = useApi<{ templates: Template[] }>("/api/scenarios/templates");
-  const chances = useApi<Chances>("/api/scenario-chances");
-  if (!meta.data) return null;
-  const key = templateKeyFor(ex.scenario, ex.scenario_name, meta.data.templates);
-  return (
-    <section aria-label="How likely is this emergency" className="mt-8 max-w-[560px] overflow-hidden rounded-2xl border border-line bg-surface">
-      <div className="px-6 pt-4 text-[15px] font-medium text-ink">How likely is this emergency?</div>
-      {key ? <ChanceRow tkey={key} data={chances.data} onSaved={chances.reload} />
-        : <div className="px-6 pt-1 pb-4 text-[13px] text-ink-3">This is a combined emergency built for the drill, so there is no forecast or estimate for it.</div>}
-    </section>
-  );
-}
-
 function Choose() {
   const router = useRouter();
   const { toast } = useToast();
   const meta = useApi<{ templates: Template[] }>("/api/scenarios/templates");
   const mine = useApi<Scenario[]>("/api/scenarios");
   const net = useApi<NetworkView>("/api/network?view=initial");
-  const chances = useApi<Chances>("/api/scenario-chances");
   const [busy, setBusy] = useState<string | null>(null);
   const [own, setOwn] = useState("");
   const [rtJob, setRtJob] = useState<string | null>(null);
@@ -316,10 +219,8 @@ function Choose() {
             </div>
           </motion.button>
           {templates.map((t) => (
-            <motion.div key={t.key} variants={{ h: { opacity: 0, y: 12 }, s: { opacity: 1, y: 0 } }}
-              className="flex flex-col overflow-hidden rounded-3xl border border-line bg-[rgb(19_30_49/0.86)] backdrop-blur transition-colors hover:border-line-strong">
-            <button onClick={() => fromTemplate(t)} disabled={!!busy}
-              className="group flex min-h-[188px] flex-1 flex-col justify-between p-6 text-left transition-colors hover:bg-surface-2 disabled:opacity-60">
+            <motion.button key={t.key} variants={{ h: { opacity: 0, y: 12 }, s: { opacity: 1, y: 0 } }} onClick={() => fromTemplate(t)} disabled={!!busy}
+              className="group flex min-h-[188px] flex-col justify-between rounded-3xl border border-line bg-[rgb(19_30_49/0.86)] p-6 text-left backdrop-blur transition-colors hover:border-line-strong hover:bg-surface-2 disabled:opacity-60">
               <div className="flex items-start justify-between gap-3">
                 <div className="display text-[30px] text-ink">{t.name}</div>
                 <ArrowRight className="mt-1 size-5 shrink-0 text-ink-3 transition-transform group-hover:translate-x-1 group-hover:text-ink" aria-hidden />
@@ -328,9 +229,7 @@ function Choose() {
                 <p className="line-clamp-3 text-[13.5px] text-ink-2">{t.description}</p>
                 <p className="mt-3 text-[12.5px] text-ink-3">{busy === t.key ? "Starting…" : `${t.disruption_events.length} disruption${t.disruption_events.length === 1 ? "" : "s"}`}</p>
               </div>
-            </button>
-            <ChanceRow tkey={t.key} data={chances.data} onSaved={chances.reload} />
-            </motion.div>
+            </motion.button>
           ))}
         </motion.div>
 
@@ -676,7 +575,6 @@ function Results({ ex }: { ex: Exercise }) {
     <div className="mx-auto w-full max-w-[1200px] flex-1 px-6 pt-14 pb-16 lg:px-10">
       <p className="text-[15px] text-ink-2">Same night, same random events, {ex.chosen_fixes?.length || 0} Blue Team fix{ex.chosen_fixes?.length === 1 ? "" : "es"}</p>
       <Headline className="mt-4">{verdict}</Headline>
-      <ResultChance ex={ex} />
       {before && after && (
         <div className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {rows.map(({ f, b, a, dir }, i) => (

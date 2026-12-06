@@ -122,29 +122,3 @@ def test_hospital_distances_nearest_first():
     hs = [{"id": "A", "name": "Far", "latitude": 12.8, "longitude": 77.4}, {"id": "B", "name": "Near", "latitude": 13.0, "longitude": 77.7}]
     d = weather.distances(c, hs)
     assert [h["id"] for h in d] == ["B", "A"] and d[0]["km"] < d[1]["km"]
-
-
-def test_ensemble_chance_is_share_of_forecast_runs():
-    n = 72
-    hourly = {"time": [f"t{i}" for i in range(n)]}
-    for m in range(4):  # 4 runs: one hot, one very wet, two calm
-        hourly[f"apparent_temperature_member{m:02d}"] = [30.0] * n if m else [30.0] * 40 + [38.0] + [30.0] * 31
-        hourly[f"precipitation_member{m:02d}"] = [3.0] * 24 + [0.0] * 48 if m == 1 else [0.0] * n
-    runs = weather.parse_ensemble({"hourly": hourly})["runs"]
-    c = weather.chances_from_runs(runs)
-    assert c["heatwave"]["hits"] == 1 and c["heatwave"]["chance"] == 0.25 and c["heatwave"]["runs"] == 4
-    assert c["transport"]["hits"] == 1  # 72 mm in 24 h is IMD 'heavy'
-
-
-def test_estimates_only_for_drills_without_a_forecast():
-    c = TestClient(app)
-    assert c.put("/api/scenario-chances/heatwave/estimate", json={"percent": 5, "period": "year"}).status_code == 422
-    assert c.put("/api/scenario-chances/nope/estimate", json={"percent": 5, "period": "year"}).status_code == 422
-    assert c.put("/api/scenario-chances/workforce/estimate", json={"percent": 150, "period": "year"}).status_code == 422
-    assert c.put("/api/scenario-chances/workforce/estimate", json={"percent": 5, "period": "week"}).status_code == 422
-    r = c.put("/api/scenario-chances/workforce/estimate", json={"percent": 5, "period": "year", "note": "From last year's rota gaps"})
-    assert r.status_code == 200
-    got = c.get("/api/scenario-chances").json()
-    assert got["estimates"]["workforce"]["percent"] == 5 and got["forecast"]["available"] is False  # offline in tests
-    assert c.delete("/api/scenario-chances/workforce/estimate").status_code == 204
-    assert "workforce" not in c.get("/api/scenario-chances").json()["estimates"]

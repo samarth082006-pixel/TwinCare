@@ -3,12 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-
-import httpx
 from typing import Any, Optional
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from app.agents.llm import llm_available, llm_provider
@@ -642,38 +639,3 @@ def weather_simulate(alert_id: str):
     v, status = _validated(body)
     sc = Scenario(**body.model_dump(), id=simulations.new_id("scn"), status=status, validation=v, origin="weather_alert").model_dump(mode="json")
     return get_repo().put("scenarios", sc)
-
-
-
-# ----------------------------------------------------------------- how likely each drill is
-
-
-class EstimateIn(BaseModel):
-    percent: float = Field(ge=0, le=100)
-    period: str = Field(pattern="^(month|year|decade)$")
-    note: str = Field(default="", max_length=200)
-
-
-@router.get("/scenario-chances", tags=["weather"])
-def scenario_chances():
-    """Forecast chance for weather-driven drills, plus the user's own estimates for the others."""
-    est = {e["id"]: {k: e[k] for k in ("percent", "period", "note", "updated_at") if k in e} for e in get_repo().list("estimates", limit=100)}
-    try:
-        fc = weather.scenario_chances() | {"available": True}
-    except (weather.WeatherUnavailable, httpx.HTTPError, ValueError) as e:
-        fc = {"available": False, "message": str(e), "items": {}}
-    return {"forecast": fc, "estimates": est}
-
-
-@router.put("/scenario-chances/{key}/estimate", tags=["weather"])
-def scenario_estimate_put(key: str, body: EstimateIn):
-    """Save the user's own planning estimate for a drill that has no forecast."""
-    keys = {t["key"] for t in TEMPLATES}
-    if key not in keys or key in weather.CHANCE_RULES:
-        raise APIError(422, "invalid_key", "Estimates can only be set for drills without a live forecast.")
-    return get_repo().put("estimates", {"id": key, **body.model_dump()})
-
-
-@router.delete("/scenario-chances/{key}/estimate", status_code=204, tags=["weather"])
-def scenario_estimate_delete(key: str):
-    get_repo().delete("estimates", key)
