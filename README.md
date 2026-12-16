@@ -15,7 +15,7 @@ TWINCARE models a synthetic healthcare network laid over real Bengaluru neighbou
 ```
 twincare/
 ├── backend/     FastAPI · SimPy · NetworkX · OR-Tools · LangGraph · Pydantic · SQLite
-├── frontend/    Next.js (App Router) · TypeScript · Tailwind · Framer Motion · Recharts · Lucide · React Flow
+├── frontend/    Next.js (App Router) · TypeScript · Tailwind · Framer Motion · MapLibre GL · Recharts · Lucide
 ├── tests/       pytest: simulation, optimisation, scenarios, full end-to-end API journey
 ├── research/    scripted experiment runner for reproducible batch results
 ├── docs/        methodology, API and deployment notes
@@ -61,7 +61,7 @@ The PostgreSQL repository test runs against a real embedded server when the `pgs
 
 ## The map
 
-The Digital Twin draws the synthetic network on a real street map of Bengaluru (MapLibre GL with
+The City Map draws the synthetic network on a real street map of Bengaluru (MapLibre GL with
 OpenFreeMap vector tiles, map data © OpenStreetMap contributors). Hospitals, depots and service
 districts are synthetic and are only placed on the real map. Ambulances move along real road routes
 between logged dispatch and arrival times. These routes were computed once with the public OSRM
@@ -72,19 +72,24 @@ synthetic road graph. To rebuild them after changing node positions, run
 
 ## The research workflow
 
-1. **Emergency Scenarios**: start from a template (Heatwave, Major Accident, Compound Emergency, Operation Blackout and others) or build a compound scenario. Validate it, save it and launch it. Progress streams live over server-sent events.
-2. **Digital Twin**: a replay simulator for any recorded run. Press play (or space) and the operations clock runs: hospital rings, zone pressure, depot capacity and closed links change on the hour exactly as the engine recorded them, while every ambulance moves along its logged dispatch, transport and return legs (positions between a leg's logged start and end are interpolated). A timeline shows network status, disruption windows and unmet demand; a live feed lists events as they happen. Zoom, pan, search for any entity, and select a hospital, zone, depot or individual ambulance to see its state, destination and history.
-3. **Red / Blue exercise** (in the Emergency Scenarios): run it on a scenario you built, or let the Red Team design an emergency by searching bounded combinations for the most damaging one. The Red Team turns the agents' analysis of the emergency run into a ranked list of problems, each with the number it was measured by. The Blue Team proposes fixes linked to those problems, each bound-checked (out-of-bounds items are rejected, never clipped). You choose which fixes to test; the same emergency re-runs with the same random draws, every problem is re-measured, and both runs replay side by side. Endpoints: `POST /api/exercises`, `POST /api/exercises/red-team`, `POST /api/exercises/{id}/test-fixes`.
-4. **Agents** run behind the scenes (a LangGraph graph of Population, Hospital, Supply Chain, Mobility, Red Team, Blue Team and Scientific Evaluator); their records feed the exercise and reports and are not shown as a separate page.
-5. **Optimisation**: compares three ways of allocating demand: an independent greedy baseline, a coordinated LP (OR-Tools GLOP) and an equity-aware LP. An independent validator checks every solution, and infeasibility is reported when full coverage is required.
-6. **Compare Plans**: runs paired-seed trials, optionally with ablation conditions. Results include mean, median, SD, 95% t-intervals and Wilcoxon signed-rank tests against the baseline.
-7. **Reports**: 15-section reports built only from stored records. They can be printed or saved as PDF, exported as CSV or JSON, and they persist across refreshes.
+The top menu has **Home**, **Emergency Drill** and **City Map**. **Results** holds Compare Plans, Patient Routing and Reports; **More** holds Emergency Scenarios, Help, Settings and About.
+
+1. **Home**: the network's current status on a live map preview, plus weather and disaster alerts (see below).
+2. **Emergency Drill** (`/mission`): one emergency in five full-screen steps: *Choose*, *The night*, *Red Team*, *Blue Team*, *Results*. Pick a template (Heatwave, Major Accident, Compound Emergency, Operation Blackout and others), one of your saved scenarios, or let the Red Team design the worst night by searching bounded combinations for the most damaging one. The city lives through it, with every hospital working on its own. The Red Team turns the agents' analysis of that run into a ranked list of problems, each with the number it was measured by. The Blue Team proposes fixes linked to those problems, each bound-checked (out-of-bounds items are rejected, never clipped). You choose which fixes to test; the same emergency re-runs with the same random draws, every problem is re-measured, and both nights replay side by side. Endpoints: `POST /api/exercises`, `POST /api/exercises/red-team`, `POST /api/exercises/{id}/test-fixes`.
+3. **Emergency Scenarios**: build your own scenario from configurable disruptions (heatwave, demand surge, workforce or supply shortage, transport or infrastructure disruption, and a mass-casualty event with a set number of casualties), or start from a template. Validate it, save it, run it once or start a drill from it. Progress streams live over server-sent events, and recent exercises are listed here.
+4. **City Map**: a replay simulator for any recorded run. Press play (or space) and the operations clock runs: hospital buildings show their patient count, zone pressure, depot capacity and closed links change on the hour exactly as the engine recorded them, while every ambulance moves along its logged dispatch, transport and return legs (positions between a leg's logged start and end are interpolated). The timeline shows network status, disruption windows and unmet demand, with flags at key moments. The side panel switches between a live feed (what needs attention now is pinned, important events are marked) and a network summary. Zoom, pan, search for any place, and select a hospital, zone, depot or individual ambulance to see its state, destination and history, or follow an ambulance.
+5. **Agents** run behind the scenes (a LangGraph graph of Population, Hospital, Supply Chain, Mobility, Red Team, Blue Team and Scientific Evaluator); their records feed the drill and reports and are not shown as a separate page.
+6. **Compare Plans**: runs an emergency many times over paired seeds, optionally with ablation conditions, to see which response plan works best. Results include mean, median, SD, 95% t-intervals and Wilcoxon signed-rank tests against the baseline.
+7. **Patient Routing**: plans which hospital each area's patients go to, comparing an independent greedy baseline, a coordinated LP (OR-Tools GLOP) and an equity-aware LP. An independent validator checks every solution, and infeasibility is reported when full coverage is required.
+8. **Reports**: 15-section reports for drills and comparisons, built only from stored records. They can be printed or saved as PDF, exported as CSV or JSON, and they persist across refreshes.
+
+**Help** (`/docs`) explains the simulation model, status levels, strategies, the optimisation objective and the metrics.
 
 See [docs/methodology.md](docs/methodology.md) for the model, [docs/api.md](docs/api.md) for the endpoints and [docs/deployment.md](docs/deployment.md) for Vercel and Render.
 
 ## Weather and disaster alerts
 
-The Overview page shows live alerts for Bengaluru:
+The Home page shows live alerts for Bengaluru:
 - **From the weather forecast** (Open-Meteo, with MET Norway as a fallback): heatwave, heavy rain, strong wind, and flood risk from rain building up over 3 days. These affect the whole city.
 - **From GDACS** (the UN/EU Global Disaster Alert and Coordination System): current tropical cyclones within 2,500 km and floods within 500 km. These have a location, so each one shows its straight-line distance to the nearest hospital, and "See all hospitals" lists the distance to every hospital.
 
